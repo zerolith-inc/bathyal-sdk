@@ -39,8 +39,33 @@ const DEFAULT_TIMEOUT_MS = 70_000;
 const DEFAULT_MAX_RETRIES = 2;
 const INITIAL_BACKOFF_MS = 500;
 const MAX_BACKOFF_MS = 8_000;
-const MAX_RETRY_AFTER_MS = 60_000;
 const MAX_PAGE_LIMIT = 100;
+const MAX_PARSE_ERROR_PREVIEW = 200;
+
+function formatBodyPreview(text: string): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= MAX_PARSE_ERROR_PREVIEW) {
+    return trimmed;
+  }
+  return `${trimmed.slice(0, MAX_PARSE_ERROR_PREVIEW)}...`;
+}
+
+function createJsonParseError(
+  response: Response,
+  bodyText: string,
+  cause: unknown,
+): BathyalError {
+  const preview = formatBodyPreview(bodyText);
+  const suffix = preview ? `: ${preview}` : "";
+  return new BathyalError(
+    `Failed to parse JSON response (HTTP ${response.status})${suffix}`,
+    {
+      status: response.status,
+      requestId: response.headers.get("x-request-id"),
+      cause,
+    },
+  );
+}
 
 function readEnvApiKey(): string | undefined {
   if (typeof process === "undefined" || !process.env) {
@@ -132,6 +157,29 @@ export class Bathyal {
         "User-Agent": `bathyal-ts/${SDK_VERSION}`,
       },
     });
+    this.api.use({
+      async onResponse({ request, response, options: reqOptions }) {
+        if (
+          !response.ok ||
+          reqOptions.parseAs !== "json" ||
+          response.status === 204 ||
+          request.method === "HEAD"
+        ) {
+          return response;
+        }
+        const text = await response.text();
+        try {
+          JSON.parse(text);
+        } catch (cause) {
+          throw createJsonParseError(response, text, cause);
+        }
+        return new Response(text, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: response.headers,
+        });
+      },
+    });
   }
 
   private async execute<T>(
@@ -176,7 +224,7 @@ export class Bathyal {
         ) {
           const delayMs =
             error instanceof RateLimitError && error.retryAfter !== null
-              ? Math.min(error.retryAfter * 1000, MAX_RETRY_AFTER_MS)
+              ? error.retryAfter * 1000
               : backoffDelayMs(attempt);
           await sleep(delayMs, userSignal);
           continue;
@@ -407,16 +455,15 @@ export class Bathyal {
     );
   }
 
-  async *searchIter(
-    params: SearchIterParams,
-    options?: RequestOptions,
-  ): AsyncGenerator<SearchResult, void, undefined> {
-    const {
-      maxItems,
-      limit: requestedLimit,
-      cursor: initialCursor,
-      ...rest
-    } = params;
+  private async *paginate<T>(
+    maxItems: number,
+    requestedLimit: number | undefined,
+    initialCursor: string | undefined,
+    fetchPage: (
+      limit: number,
+      cursor: string | undefined,
+    ) => Promise<{ items: T[]; cursor?: string | null }>,
+  ): AsyncGenerator<T, void, undefined> {
     validateMaxItems(maxItems);
     if (maxItems === 0) {
       return;
@@ -432,20 +479,13 @@ export class Bathyal {
         remaining,
         MAX_PAGE_LIMIT,
       );
-      const page = await this.search(
-        {
-          ...rest,
-          limit: pageLimit,
-          ...(cursor !== undefined ? { cursor } : {}),
-        },
-        options,
-      );
+      const page = await fetchPage(pageLimit, cursor);
 
-      if (page.results.length === 0) {
+      if (page.items.length === 0) {
         return;
       }
 
-      for (const item of page.results) {
+      for (const item of page.items) {
         yield item;
         yielded += 1;
         if (yielded >= maxItems) {
@@ -460,111 +500,74 @@ export class Bathyal {
     }
   }
 
-  async *listHitsIter(
+  searchIter(
+    params: SearchIterParams,
+    options?: RequestOptions,
+  ): AsyncGenerator<SearchResult, void, undefined> {
+    const { maxItems, limit, cursor, ...rest } = params;
+    return this.paginate(
+      maxItems,
+      limit,
+      cursor,
+      async (pageLimit, nextCursor) => {
+        const page = await this.search(
+          {
+            ...rest,
+            limit: pageLimit,
+            ...(nextCursor !== undefined ? { cursor: nextCursor } : {}),
+          },
+          options,
+        );
+        return { items: page.results, cursor: page.cursor };
+      },
+    );
+  }
+
+  listHitsIter(
     params: ListHitsIterParams,
     options?: RequestOptions,
   ): AsyncGenerator<Hit, void, undefined> {
-    const {
+    const { maxItems, limit, cursor, ...rest } = params;
+    return this.paginate(
       maxItems,
-      limit: requestedLimit,
-      cursor: initialCursor,
-      ...rest
-    } = params;
-    validateMaxItems(maxItems);
-    if (maxItems === 0) {
-      return;
-    }
-
-    let yielded = 0;
-    let cursor = initialCursor;
-
-    while (yielded < maxItems) {
-      const remaining = maxItems - yielded;
-      const pageLimit = Math.min(
-        requestedLimit ?? remaining,
-        remaining,
-        MAX_PAGE_LIMIT,
-      );
-      const page = await this.listHits(
-        {
-          ...rest,
-          limit: pageLimit,
-          ...(cursor !== undefined ? { cursor } : {}),
-        },
-        options,
-      );
-
-      if (page.hits.length === 0) {
-        return;
-      }
-
-      for (const hit of page.hits) {
-        yield hit;
-        yielded += 1;
-        if (yielded >= maxItems) {
-          return;
-        }
-      }
-
-      if (!page.cursor) {
-        return;
-      }
-      cursor = page.cursor;
-    }
+      limit,
+      cursor,
+      async (pageLimit, nextCursor) => {
+        const page = await this.listHits(
+          {
+            ...rest,
+            limit: pageLimit,
+            ...(nextCursor !== undefined ? { cursor: nextCursor } : {}),
+          },
+          options,
+        );
+        return { items: page.hits, cursor: page.cursor };
+      },
+    );
   }
 
-  async *listMonitorHitsIter(
+  listMonitorHitsIter(
     id: string,
     params: ListMonitorHitsIterParams,
     options?: RequestOptions,
   ): AsyncGenerator<Hit, void, undefined> {
-    const {
+    const { maxItems, limit, cursor, ...rest } = params;
+    return this.paginate(
       maxItems,
-      limit: requestedLimit,
-      cursor: initialCursor,
-      ...rest
-    } = params;
-    validateMaxItems(maxItems);
-    if (maxItems === 0) {
-      return;
-    }
-
-    let yielded = 0;
-    let cursor = initialCursor;
-
-    while (yielded < maxItems) {
-      const remaining = maxItems - yielded;
-      const pageLimit = Math.min(
-        requestedLimit ?? remaining,
-        remaining,
-        MAX_PAGE_LIMIT,
-      );
-      const page = await this.listMonitorHits(
-        id,
-        {
-          ...rest,
-          limit: pageLimit,
-          ...(cursor !== undefined ? { cursor } : {}),
-        },
-        options,
-      );
-
-      if (page.hits.length === 0) {
-        return;
-      }
-
-      for (const hit of page.hits) {
-        yield hit;
-        yielded += 1;
-        if (yielded >= maxItems) {
-          return;
-        }
-      }
-
-      if (!page.cursor) {
-        return;
-      }
-      cursor = page.cursor;
-    }
+      limit,
+      cursor,
+      async (pageLimit, nextCursor) => {
+        const page = await this.listMonitorHits(
+          id,
+          {
+            ...rest,
+            limit: pageLimit,
+            ...(nextCursor !== undefined ? { cursor: nextCursor } : {}),
+          },
+          options,
+        );
+        return { items: page.hits, cursor: page.cursor };
+      },
+    );
   }
 }

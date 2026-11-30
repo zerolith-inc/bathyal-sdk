@@ -15,23 +15,12 @@ function toBytes(input: string | Uint8Array): Uint8Array<ArrayBuffer> {
   return copy;
 }
 
-function hexToBytes(hex: string): Uint8Array {
+function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(32);
   for (let i = 0; i < 32; i++) {
     bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
   }
   return bytes;
-}
-
-function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) {
-    return false;
-  }
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) {
-    diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
-  }
-  return diff === 0;
 }
 
 export async function verifyWebhookSignature(
@@ -56,16 +45,14 @@ export async function verifyWebhookSignature(
     toBytes(secret),
     { name: "HMAC", hash: "SHA-256" },
     false,
-    ["sign"],
+    ["verify"],
   );
-  const digest = await globalThis.crypto.subtle.sign(
+  return globalThis.crypto.subtle.verify(
     "HMAC",
     key,
+    hexToBytes(providedHex),
     toBytes(rawBody),
   );
-  const expectedBytes = new Uint8Array(digest);
-  const providedBytes = hexToBytes(providedHex);
-  return constantTimeEqual(providedBytes, expectedBytes);
 }
 
 function isWebhookHit(value: unknown): value is WebhookHit {

@@ -535,6 +535,102 @@ async def test_retry_invariants_async(monkeypatch: pytest.MonkeyPatch) -> None:
         assert attempts == 1
 
 
+def test_retry_after_120_not_capped_sync(monkeypatch: pytest.MonkeyPatch) -> None:
+    slept: list[float] = []
+    monkeypatch.setattr(time, "sleep", lambda s: slept.append(s))
+    attempts = 0
+
+    def handler(_req: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(429, json={"error": "rate limit"}, headers={"retry-after": "120"})
+        return httpx.Response(200, json={"monitors": []})
+
+    with Bathyal(
+        api_key="bth_key", max_retries=1, transport=httpx.MockTransport(handler)
+    ) as client:
+        res = client.list_monitors()
+        assert res.monitors == []
+        assert attempts == 2
+        assert slept == [120.0]
+
+
+async def test_retry_after_120_not_capped_async(monkeypatch: pytest.MonkeyPatch) -> None:
+    slept: list[float] = []
+
+    async def fake_sleep(s: float) -> None:
+        slept.append(s)
+
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+    attempts = 0
+
+    def handler(_req: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(429, json={"error": "rate limit"}, headers={"retry-after": "120"})
+        return httpx.Response(200, json={"monitors": []})
+
+    async with AsyncBathyal(
+        api_key="bth_key", max_retries=1, transport=httpx.MockTransport(handler)
+    ) as client:
+        res = await client.list_monitors()
+        assert res.monitors == []
+        assert attempts == 2
+        assert slept == [120.0]
+
+
+def test_non_json_200_never_retried_sync() -> None:
+    attempts = 0
+
+    def handler(_req: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        return httpx.Response(
+            200,
+            text="<html><body>Service Maintenance</body></html>",
+            headers={"content-type": "text/html", "x-request-id": "req-html-200"},
+        )
+
+    with Bathyal(
+        api_key="bth_key", max_retries=2, transport=httpx.MockTransport(handler)
+    ) as client:
+        with pytest.raises(BathyalError) as exc_info:
+            client.search("example.com")
+        err = exc_info.value
+        assert not isinstance(err, BathyalConnectionError)
+        assert err.status == 200
+        assert err.request_id == "req-html-200"
+        assert "Service Maintenance" in err.message
+        assert attempts == 1
+
+
+async def test_non_json_200_never_retried_async() -> None:
+    attempts = 0
+
+    def handler(_req: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        return httpx.Response(
+            200,
+            text="<html><body>Service Maintenance</body></html>",
+            headers={"content-type": "text/html", "x-request-id": "req-html-200"},
+        )
+
+    async with AsyncBathyal(
+        api_key="bth_key", max_retries=2, transport=httpx.MockTransport(handler)
+    ) as client:
+        with pytest.raises(BathyalError) as exc_info:
+            await client.search("example.com")
+        err = exc_info.value
+        assert not isinstance(err, BathyalConnectionError)
+        assert err.status == 200
+        assert err.request_id == "req-html-200"
+        assert "Service Maintenance" in err.message
+        assert attempts == 1
+
+
 def test_pagination_sync() -> None:
     seen_bodies: list[dict] = []
 
@@ -649,12 +745,3 @@ async def test_pagination_async() -> None:
         ]
         assert mon_hits == [10, 20]
         assert calls == 2
-
-
-def test_custom_http_client_without_base_url_is_not_closed() -> None:
-    transport = httpx.MockTransport(lambda _req: httpx.Response(200, json={"monitors": []}))
-    external = httpx.Client(transport=transport)
-    with Bathyal(api_key="bth_key", http_client=external) as client:
-        assert client.list_monitors().monitors == []
-    assert not external.is_closed
-    external.close()

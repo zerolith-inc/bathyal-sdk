@@ -25,7 +25,6 @@ DEFAULT_TIMEOUT = 70.0
 DEFAULT_MAX_RETRIES = 2
 INITIAL_BACKOFF_SECONDS = 0.5
 MAX_BACKOFF_SECONDS = 8.0
-MAX_RETRY_AFTER_SECONDS = 60.0
 MAX_PAGE_LIMIT = 100
 
 
@@ -71,7 +70,7 @@ def backoff_delay_seconds(attempt: int) -> float:
 
 def retry_delay_seconds(attempt: int, error: BathyalError | None = None) -> float:
     if isinstance(error, RateLimitError) and error.retry_after is not None:
-        return min(error.retry_after, MAX_RETRY_AFTER_SECONDS)
+        return error.retry_after
     return backoff_delay_seconds(attempt)
 
 

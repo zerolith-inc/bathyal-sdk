@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import AsyncIterator, Iterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from datetime import datetime
-from typing import Any
+from typing import Any, TypeVar
 from uuid import UUID
 
 import httpx
+from pydantic import BaseModel, ValidationError
 
 from ._generated.models import (
     CreateMonitorResponse,
@@ -53,6 +54,88 @@ from .errors import (
     error_from_response,
 )
 
+_MAX_PARSE_ERROR_PREVIEW = 200
+_ModelT = TypeVar("_ModelT", bound=BaseModel)
+_ItemT = TypeVar("_ItemT")
+
+
+def _format_body_preview(text: str) -> str:
+    trimmed = text.strip()
+    if len(trimmed) <= _MAX_PARSE_ERROR_PREVIEW:
+        return trimmed
+    return f"{trimmed[:_MAX_PARSE_ERROR_PREVIEW]}..."
+
+
+def _parse_json_model(response: httpx.Response, model: type[_ModelT]) -> _ModelT:
+    try:
+        return model.model_validate_json(response.content)
+    except ValidationError as exc:
+        preview = _format_body_preview(response.text)
+        suffix = f": {preview}" if preview else ""
+        raise BathyalError(
+            f"Failed to parse JSON response (HTTP {response.status_code}){suffix}",
+            status=response.status_code,
+            request_id=response.headers.get("x-request-id"),
+        ) from exc
+
+
+def _paginate_sync(
+    *,
+    max_items: int,
+    limit: int | None,
+    cursor: str | None,
+    fetch_page: Callable[[int, str | None], tuple[Sequence[_ItemT], str | None]],
+) -> Iterator[_ItemT]:
+    validate_max_items(max_items)
+    if max_items == 0:
+        return
+
+    yielded = 0
+    next_cursor = cursor
+    while yielded < max_items:
+        remaining = max_items - yielded
+        page_limit = min(limit if limit is not None else remaining, remaining, MAX_PAGE_LIMIT)
+        items, page_cursor = fetch_page(page_limit, next_cursor)
+        if not items:
+            return
+        for item in items:
+            yield item
+            yielded += 1
+            if yielded >= max_items:
+                return
+        if not page_cursor:
+            return
+        next_cursor = page_cursor
+
+
+async def _paginate_async(
+    *,
+    max_items: int,
+    limit: int | None,
+    cursor: str | None,
+    fetch_page: Callable[[int, str | None], Awaitable[tuple[Sequence[_ItemT], str | None]]],
+) -> AsyncIterator[_ItemT]:
+    validate_max_items(max_items)
+    if max_items == 0:
+        return
+
+    yielded = 0
+    next_cursor = cursor
+    while yielded < max_items:
+        remaining = max_items - yielded
+        page_limit = min(limit if limit is not None else remaining, remaining, MAX_PAGE_LIMIT)
+        items, page_cursor = await fetch_page(page_limit, next_cursor)
+        if not items:
+            return
+        for item in items:
+            yield item
+            yielded += 1
+            if yielded >= max_items:
+                return
+        if not page_cursor:
+            return
+        next_cursor = page_cursor
+
 
 class Bathyal:
     """Synchronous client for the Bathyal API."""
@@ -65,27 +148,19 @@ class Bathyal:
         timeout: float = DEFAULT_TIMEOUT,
         max_retries: int = DEFAULT_MAX_RETRIES,
         transport: httpx.BaseTransport | None = None,
-        http_client: httpx.Client | None = None,
     ) -> None:
         resolved_key = resolve_api_key(api_key)
         validate_client_options(timeout, max_retries)
-        self._base_url = base_url.rstrip("/")
         self._max_retries = max_retries
-        self._default_headers = build_default_headers(resolved_key)
-        self._owns_client = http_client is None
-        if http_client is not None:
-            self._client = http_client
-        else:
-            self._client = httpx.Client(
-                base_url=self._base_url,
-                headers=self._default_headers,
-                timeout=timeout,
-                transport=transport,
-            )
+        self._client = httpx.Client(
+            base_url=base_url.rstrip("/"),
+            headers=build_default_headers(resolved_key),
+            timeout=timeout,
+            transport=transport,
+        )
 
     def close(self) -> None:
-        if self._owns_client:
-            self._client.close()
+        self._client.close()
 
     def __enter__(self) -> Bathyal:
         return self
@@ -103,16 +178,14 @@ class Bathyal:
         params: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
     ) -> httpx.Response:
-        merged_headers = {**self._default_headers, **(headers or {})}
-        url = path if str(self._client.base_url) else f"{self._base_url}{path}"
         for attempt in range(self._max_retries + 1):
             try:
                 response = self._client.request(
                     method,
-                    url,
+                    path,
                     json=json,
                     params=params,
-                    headers=merged_headers,
+                    headers=headers,
                 )
             except httpx.TimeoutException as exc:
                 err: BathyalError = BathyalTimeoutError(str(exc))
@@ -169,7 +242,7 @@ class Bathyal:
             until=until,
         )
         response = self._request("POST", "/v1/search", idempotent=True, json=body)
-        return SearchResponse.model_validate_json(response.content)
+        return _parse_json_model(response, SearchResponse)
 
     def fetch(
         self,
@@ -179,7 +252,7 @@ class Bathyal:
     ) -> FetchResult:
         body = build_fetch_body(url, as_of=as_of)
         response = self._request("POST", "/v1/fetch", idempotent=True, json=body)
-        return FetchResult.model_validate_json(response.content)
+        return _parse_json_model(response, FetchResult)
 
     def get_version(self, version_id: int) -> VersionDetail:
         response = self._request(
@@ -188,7 +261,7 @@ class Bathyal:
             idempotent=True,
             headers={"Accept": "application/json"},
         )
-        return VersionDetail.model_validate_json(response.content)
+        return _parse_json_model(response, VersionDetail)
 
     def get_version_markdown(self, version_id: int) -> str:
         response = self._request(
@@ -218,11 +291,11 @@ class Bathyal:
             backfill_days=backfill_days,
         )
         response = self._request("POST", "/v1/monitors", idempotent=False, json=body)
-        return CreateMonitorResponse.model_validate_json(response.content)
+        return _parse_json_model(response, CreateMonitorResponse)
 
     def list_monitors(self) -> MonitorsResponse:
         response = self._request("GET", "/v1/monitors", idempotent=True)
-        return MonitorsResponse.model_validate_json(response.content)
+        return _parse_json_model(response, MonitorsResponse)
 
     def update_monitor(
         self,
@@ -238,7 +311,7 @@ class Bathyal:
             idempotent=False,
             json=body,
         )
-        return UpdateMonitorResponse.model_validate_json(response.content)
+        return _parse_json_model(response, UpdateMonitorResponse)
 
     def delete_monitor(self, monitor_id: str | UUID) -> None:
         self._request("DELETE", f"/v1/monitors/{monitor_id}", idempotent=True)
@@ -249,7 +322,7 @@ class Bathyal:
             f"/v1/monitors/{monitor_id}/rotate-secret",
             idempotent=False,
         )
-        return RotateSecretResponse.model_validate_json(response.content)
+        return _parse_json_model(response, RotateSecretResponse)
 
     def test_monitor_webhook(self, monitor_id: str | UUID) -> TestWebhookResponse:
         response = self._request(
@@ -257,7 +330,7 @@ class Bathyal:
             f"/v1/monitors/{monitor_id}/test",
             idempotent=False,
         )
-        return TestWebhookResponse.model_validate_json(response.content)
+        return _parse_json_model(response, TestWebhookResponse)
 
     def list_monitor_hits(
         self,
@@ -274,7 +347,7 @@ class Bathyal:
             idempotent=True,
             params=params or None,
         )
-        return HitsResponse.model_validate_json(response.content)
+        return _parse_json_model(response, HitsResponse)
 
     def list_hits(
         self,
@@ -290,7 +363,7 @@ class Bathyal:
             idempotent=True,
             params=params or None,
         )
-        return HitsResponse.model_validate_json(response.content)
+        return _parse_json_model(response, HitsResponse)
 
     def redeliver_hit(self, monitor_id: str | UUID, hit_id: str | UUID) -> Hit:
         response = self._request(
@@ -298,7 +371,7 @@ class Bathyal:
             f"/v1/monitors/{monitor_id}/hits/{hit_id}/redeliver",
             idempotent=False,
         )
-        return Hit.model_validate_json(response.content)
+        return _parse_json_model(response, Hit)
 
     def search_iter(
         self,
@@ -316,15 +389,9 @@ class Bathyal:
         site_id: int | None = None,
         until: datetime | str | None = None,
     ) -> Iterator[SearchResult]:
-        validate_max_items(max_items)
-        if max_items == 0:
-            return
-
-        yielded = 0
-        next_cursor = cursor
-        while yielded < max_items:
-            remaining = max_items - yielded
-            page_limit = min(limit if limit is not None else remaining, remaining, MAX_PAGE_LIMIT)
+        def fetch_page(
+            page_limit: int, next_cursor: str | None
+        ) -> tuple[Sequence[SearchResult], str | None]:
             page = self.search(
                 query,
                 alive=alive,
@@ -338,16 +405,14 @@ class Bathyal:
                 site_id=site_id,
                 until=until,
             )
-            if not page.results:
-                return
-            for item in page.results:
-                yield item
-                yielded += 1
-                if yielded >= max_items:
-                    return
-            if not page.cursor:
-                return
-            next_cursor = page.cursor
+            return page.results, page.cursor
+
+        yield from _paginate_sync(
+            max_items=max_items,
+            limit=limit,
+            cursor=cursor,
+            fetch_page=fetch_page,
+        )
 
     def list_hits_iter(
         self,
@@ -357,30 +422,22 @@ class Bathyal:
         delivery_status: HitDeliveryStatus | str | None = None,
         cursor: str | None = None,
     ) -> Iterator[Hit]:
-        validate_max_items(max_items)
-        if max_items == 0:
-            return
-
-        yielded = 0
-        next_cursor = cursor
-        while yielded < max_items:
-            remaining = max_items - yielded
-            page_limit = min(limit if limit is not None else remaining, remaining, MAX_PAGE_LIMIT)
+        def fetch_page(
+            page_limit: int, next_cursor: str | None
+        ) -> tuple[Sequence[Hit], str | None]:
             page = self.list_hits(
                 limit=page_limit,
                 delivery_status=delivery_status,
                 cursor=next_cursor,
             )
-            if not page.hits:
-                return
-            for hit in page.hits:
-                yield hit
-                yielded += 1
-                if yielded >= max_items:
-                    return
-            if not page.cursor:
-                return
-            next_cursor = page.cursor
+            return page.hits, page.cursor
+
+        yield from _paginate_sync(
+            max_items=max_items,
+            limit=limit,
+            cursor=cursor,
+            fetch_page=fetch_page,
+        )
 
     def list_monitor_hits_iter(
         self,
@@ -391,31 +448,23 @@ class Bathyal:
         delivery_status: HitDeliveryStatus | str | None = None,
         cursor: str | None = None,
     ) -> Iterator[Hit]:
-        validate_max_items(max_items)
-        if max_items == 0:
-            return
-
-        yielded = 0
-        next_cursor = cursor
-        while yielded < max_items:
-            remaining = max_items - yielded
-            page_limit = min(limit if limit is not None else remaining, remaining, MAX_PAGE_LIMIT)
+        def fetch_page(
+            page_limit: int, next_cursor: str | None
+        ) -> tuple[Sequence[Hit], str | None]:
             page = self.list_monitor_hits(
                 monitor_id,
                 limit=page_limit,
                 delivery_status=delivery_status,
                 cursor=next_cursor,
             )
-            if not page.hits:
-                return
-            for hit in page.hits:
-                yield hit
-                yielded += 1
-                if yielded >= max_items:
-                    return
-            if not page.cursor:
-                return
-            next_cursor = page.cursor
+            return page.hits, page.cursor
+
+        yield from _paginate_sync(
+            max_items=max_items,
+            limit=limit,
+            cursor=cursor,
+            fetch_page=fetch_page,
+        )
 
 
 class AsyncBathyal:
@@ -429,27 +478,19 @@ class AsyncBathyal:
         timeout: float = DEFAULT_TIMEOUT,
         max_retries: int = DEFAULT_MAX_RETRIES,
         transport: httpx.AsyncBaseTransport | None = None,
-        http_client: httpx.AsyncClient | None = None,
     ) -> None:
         resolved_key = resolve_api_key(api_key)
         validate_client_options(timeout, max_retries)
-        self._base_url = base_url.rstrip("/")
         self._max_retries = max_retries
-        self._default_headers = build_default_headers(resolved_key)
-        self._owns_client = http_client is None
-        if http_client is not None:
-            self._client = http_client
-        else:
-            self._client = httpx.AsyncClient(
-                base_url=self._base_url,
-                headers=self._default_headers,
-                timeout=timeout,
-                transport=transport,
-            )
+        self._client = httpx.AsyncClient(
+            base_url=base_url.rstrip("/"),
+            headers=build_default_headers(resolved_key),
+            timeout=timeout,
+            transport=transport,
+        )
 
     async def aclose(self) -> None:
-        if self._owns_client:
-            await self._client.aclose()
+        await self._client.aclose()
 
     async def __aenter__(self) -> AsyncBathyal:
         return self
@@ -467,16 +508,14 @@ class AsyncBathyal:
         params: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
     ) -> httpx.Response:
-        merged_headers = {**self._default_headers, **(headers or {})}
-        url = path if str(self._client.base_url) else f"{self._base_url}{path}"
         for attempt in range(self._max_retries + 1):
             try:
                 response = await self._client.request(
                     method,
-                    url,
+                    path,
                     json=json,
                     params=params,
-                    headers=merged_headers,
+                    headers=headers,
                 )
             except httpx.TimeoutException as exc:
                 err: BathyalError = BathyalTimeoutError(str(exc))
@@ -533,7 +572,7 @@ class AsyncBathyal:
             until=until,
         )
         response = await self._request("POST", "/v1/search", idempotent=True, json=body)
-        return SearchResponse.model_validate_json(response.content)
+        return _parse_json_model(response, SearchResponse)
 
     async def fetch(
         self,
@@ -543,7 +582,7 @@ class AsyncBathyal:
     ) -> FetchResult:
         body = build_fetch_body(url, as_of=as_of)
         response = await self._request("POST", "/v1/fetch", idempotent=True, json=body)
-        return FetchResult.model_validate_json(response.content)
+        return _parse_json_model(response, FetchResult)
 
     async def get_version(self, version_id: int) -> VersionDetail:
         response = await self._request(
@@ -552,7 +591,7 @@ class AsyncBathyal:
             idempotent=True,
             headers={"Accept": "application/json"},
         )
-        return VersionDetail.model_validate_json(response.content)
+        return _parse_json_model(response, VersionDetail)
 
     async def get_version_markdown(self, version_id: int) -> str:
         response = await self._request(
@@ -582,11 +621,11 @@ class AsyncBathyal:
             backfill_days=backfill_days,
         )
         response = await self._request("POST", "/v1/monitors", idempotent=False, json=body)
-        return CreateMonitorResponse.model_validate_json(response.content)
+        return _parse_json_model(response, CreateMonitorResponse)
 
     async def list_monitors(self) -> MonitorsResponse:
         response = await self._request("GET", "/v1/monitors", idempotent=True)
-        return MonitorsResponse.model_validate_json(response.content)
+        return _parse_json_model(response, MonitorsResponse)
 
     async def update_monitor(
         self,
@@ -602,7 +641,7 @@ class AsyncBathyal:
             idempotent=False,
             json=body,
         )
-        return UpdateMonitorResponse.model_validate_json(response.content)
+        return _parse_json_model(response, UpdateMonitorResponse)
 
     async def delete_monitor(self, monitor_id: str | UUID) -> None:
         await self._request("DELETE", f"/v1/monitors/{monitor_id}", idempotent=True)
@@ -613,7 +652,7 @@ class AsyncBathyal:
             f"/v1/monitors/{monitor_id}/rotate-secret",
             idempotent=False,
         )
-        return RotateSecretResponse.model_validate_json(response.content)
+        return _parse_json_model(response, RotateSecretResponse)
 
     async def test_monitor_webhook(self, monitor_id: str | UUID) -> TestWebhookResponse:
         response = await self._request(
@@ -621,7 +660,7 @@ class AsyncBathyal:
             f"/v1/monitors/{monitor_id}/test",
             idempotent=False,
         )
-        return TestWebhookResponse.model_validate_json(response.content)
+        return _parse_json_model(response, TestWebhookResponse)
 
     async def list_monitor_hits(
         self,
@@ -638,7 +677,7 @@ class AsyncBathyal:
             idempotent=True,
             params=params or None,
         )
-        return HitsResponse.model_validate_json(response.content)
+        return _parse_json_model(response, HitsResponse)
 
     async def list_hits(
         self,
@@ -654,7 +693,7 @@ class AsyncBathyal:
             idempotent=True,
             params=params or None,
         )
-        return HitsResponse.model_validate_json(response.content)
+        return _parse_json_model(response, HitsResponse)
 
     async def redeliver_hit(self, monitor_id: str | UUID, hit_id: str | UUID) -> Hit:
         response = await self._request(
@@ -662,7 +701,7 @@ class AsyncBathyal:
             f"/v1/monitors/{monitor_id}/hits/{hit_id}/redeliver",
             idempotent=False,
         )
-        return Hit.model_validate_json(response.content)
+        return _parse_json_model(response, Hit)
 
     async def search_iter(
         self,
@@ -680,15 +719,9 @@ class AsyncBathyal:
         site_id: int | None = None,
         until: datetime | str | None = None,
     ) -> AsyncIterator[SearchResult]:
-        validate_max_items(max_items)
-        if max_items == 0:
-            return
-
-        yielded = 0
-        next_cursor = cursor
-        while yielded < max_items:
-            remaining = max_items - yielded
-            page_limit = min(limit if limit is not None else remaining, remaining, MAX_PAGE_LIMIT)
+        async def fetch_page(
+            page_limit: int, next_cursor: str | None
+        ) -> tuple[Sequence[SearchResult], str | None]:
             page = await self.search(
                 query,
                 alive=alive,
@@ -702,16 +735,15 @@ class AsyncBathyal:
                 site_id=site_id,
                 until=until,
             )
-            if not page.results:
-                return
-            for item in page.results:
-                yield item
-                yielded += 1
-                if yielded >= max_items:
-                    return
-            if not page.cursor:
-                return
-            next_cursor = page.cursor
+            return page.results, page.cursor
+
+        async for item in _paginate_async(
+            max_items=max_items,
+            limit=limit,
+            cursor=cursor,
+            fetch_page=fetch_page,
+        ):
+            yield item
 
     async def list_hits_iter(
         self,
@@ -721,30 +753,23 @@ class AsyncBathyal:
         delivery_status: HitDeliveryStatus | str | None = None,
         cursor: str | None = None,
     ) -> AsyncIterator[Hit]:
-        validate_max_items(max_items)
-        if max_items == 0:
-            return
-
-        yielded = 0
-        next_cursor = cursor
-        while yielded < max_items:
-            remaining = max_items - yielded
-            page_limit = min(limit if limit is not None else remaining, remaining, MAX_PAGE_LIMIT)
+        async def fetch_page(
+            page_limit: int, next_cursor: str | None
+        ) -> tuple[Sequence[Hit], str | None]:
             page = await self.list_hits(
                 limit=page_limit,
                 delivery_status=delivery_status,
                 cursor=next_cursor,
             )
-            if not page.hits:
-                return
-            for hit in page.hits:
-                yield hit
-                yielded += 1
-                if yielded >= max_items:
-                    return
-            if not page.cursor:
-                return
-            next_cursor = page.cursor
+            return page.hits, page.cursor
+
+        async for hit in _paginate_async(
+            max_items=max_items,
+            limit=limit,
+            cursor=cursor,
+            fetch_page=fetch_page,
+        ):
+            yield hit
 
     async def list_monitor_hits_iter(
         self,
@@ -755,28 +780,21 @@ class AsyncBathyal:
         delivery_status: HitDeliveryStatus | str | None = None,
         cursor: str | None = None,
     ) -> AsyncIterator[Hit]:
-        validate_max_items(max_items)
-        if max_items == 0:
-            return
-
-        yielded = 0
-        next_cursor = cursor
-        while yielded < max_items:
-            remaining = max_items - yielded
-            page_limit = min(limit if limit is not None else remaining, remaining, MAX_PAGE_LIMIT)
+        async def fetch_page(
+            page_limit: int, next_cursor: str | None
+        ) -> tuple[Sequence[Hit], str | None]:
             page = await self.list_monitor_hits(
                 monitor_id,
                 limit=page_limit,
                 delivery_status=delivery_status,
                 cursor=next_cursor,
             )
-            if not page.hits:
-                return
-            for hit in page.hits:
-                yield hit
-                yielded += 1
-                if yielded >= max_items:
-                    return
-            if not page.cursor:
-                return
-            next_cursor = page.cursor
+            return page.hits, page.cursor
+
+        async for hit in _paginate_async(
+            max_items=max_items,
+            limit=limit,
+            cursor=cursor,
+            fetch_page=fetch_page,
+        ):
+            yield hit

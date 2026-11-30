@@ -621,6 +621,83 @@ describe("Retry invariants", () => {
       vi.useRealTimers();
     }
   });
+
+  it("honors Retry-After: 120 without capping sleep to 60s", async () => {
+    let attempts = 0;
+    const mockFetch: typeof globalThis.fetch = async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        return new Response(JSON.stringify({ error: "slow down" }), {
+          status: 429,
+          headers: {
+            "content-type": "application/json",
+            "retry-after": "120",
+          },
+        });
+      }
+      return new Response(JSON.stringify({ monitors: [] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+
+    vi.useFakeTimers();
+    try {
+      const client = new Bathyal({
+        apiKey: "bth_key",
+        maxRetries: 1,
+        fetch: mockFetch,
+      });
+      const promise = client.listMonitors();
+      await vi.advanceTimersByTimeAsync(119_999);
+      expect(attempts).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      const res = await promise;
+      expect(res.monitors).toEqual([]);
+      expect(attempts).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("NEVER retries 200 OK non-JSON body parse failures and throws BathyalError", async () => {
+    let attempts = 0;
+    const mockFetch: typeof globalThis.fetch = async () => {
+      attempts += 1;
+      return new Response("<html><body>Service Maintenance</body></html>", {
+        status: 200,
+        headers: {
+          "content-type": "text/html",
+          "x-request-id": "req-html-200",
+        },
+      });
+    };
+
+    vi.useFakeTimers();
+    try {
+      const client = new Bathyal({
+        apiKey: "bth_key",
+        maxRetries: 2,
+        fetch: mockFetch,
+      });
+      const settled = client.search({ query: "example.com" }).then(
+        () => null,
+        (err: unknown) => err,
+      );
+      await vi.runAllTimersAsync();
+      const err = await settled;
+
+      expect(attempts).toBe(1);
+      expect(err).toBeInstanceOf(BathyalError);
+      expect(err).not.toBeInstanceOf(ConnectionError);
+      const bathyalErr = err as BathyalError;
+      expect(bathyalErr.status).toBe(200);
+      expect(bathyalErr.requestId).toBe("req-html-200");
+      expect(bathyalErr.message).toContain("Service Maintenance");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("Pagination iterators", () => {
