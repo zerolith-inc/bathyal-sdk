@@ -3,14 +3,30 @@
   "version": "0.1.0",
   "description": "Official TypeScript/JavaScript SDK for the Bathyal API",
   "license": "MIT",
+  "author": "Zerolith Inc.",
   "type": "module",
   "packageManager": "pnpm@11.9.0",
+  "keywords": [
+    "bathyal",
+    "sdk",
+    "api",
+    "client",
+    "threat-intelligence",
+    "onion",
+    "telegram"
+  ],
   "repository": {
     "type": "git",
     "url": "https://github.com/zerolith-inc/bathyal-sdk.git",
     "directory": "typescript"
   },
+  "bugs": {
+    "url": "https://github.com/zerolith-inc/bathyal-sdk/issues"
+  },
   "homepage": "https://bathyal.ai",
+  "publishConfig": {
+    "access": "public"
+  },
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",

@@ -1,7 +1,12 @@
 [package]
 name = "bathyal"
+version = "0.1.0"
 description = "Official Rust SDK for the Bathyal API"
-version.workspace = true
+readme = "README.md"
+documentation = "https://docs.rs/bathyal"
+keywords = ["bathyal", "sdk", "api", "client", "security"]
+categories = ["api-bindings", "web-programming::http-client"]
+include = ["src/**", "Cargo.toml", "README.md", "LICENSE"]
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
