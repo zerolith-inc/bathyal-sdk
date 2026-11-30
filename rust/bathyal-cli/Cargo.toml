@@ -1,0 +1,20 @@
+[package]
+name = "bathyal-cli"
+description = "Official CLI for the Bathyal API"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "bathyal"
+path = "src/main.rs"
+
+[dependencies]
+bathyal = { path = "../bathyal" }
+clap = { version = "4", features = ["derive", "env"] }
+directories = "6"
+serde_json = "1.0"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

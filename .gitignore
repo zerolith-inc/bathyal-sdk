@@ -1,0 +1,36 @@
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+
+# Node / TypeScript / pnpm
+node_modules/
+typescript/dist/
+typescript/coverage/
+*.tsbuildinfo
+
+# Python / uv / pytest / ruff
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+python/dist/
+python/build/
+*.egg-info/
+
+# Rust / Cargo
+rust/target/
+**/*.rs.bk
+
+# Misc build artifacts
+.env
+.env.*
+!.env.example

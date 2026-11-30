@@ -1,0 +1,70 @@
+{
+  "header": "X-Signature",
+  "algorithm": "HMAC-SHA256",
+  "vectors": [
+    {
+      "name": "valid_webhook_hit",
+      "kind": "hit",
+      "valid": true,
+      "secret": "4b7c9e2a1f8d036b5c4e7a9f2d1b0c8e3f6a5d4c2b1a0e9f8d7c6b5a4e3d2c1b",
+      "body": "{\"hit_id\":\"11111111-2222-4333-8444-555555555555\",\"monitor_id\":\"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\",\"matched\":\"example.com\",\"network\":\"onion\",\"source\":\"example-leak-blog\",\"site_id\":42,\"url\":\"http://example2345672345672345672345672345672345672345672345.onion/posts/1001\",\"version_id\":987654,\"title\":\"Customer database dump for example.com\",\"snippet\":\"...credentials and archives referencing example.com were listed...\",\"first_seen\":\"2026-04-01T12:34:56Z\",\"published_at\":\"2026-04-01T12:00:00Z\",\"deleted_at\":null,\"kind\":\"leak_site\",\"lang\":\"en\"}",
+      "signature": "sha256=033cda3dc2bfd7b1cb2a5f7ccfd00d3019cfb8dd511e266b3f982868e4896387"
+    },
+    {
+      "name": "valid_webhook_test",
+      "kind": "test",
+      "valid": true,
+      "secret": "4b7c9e2a1f8d036b5c4e7a9f2d1b0c8e3f6a5d4c2b1a0e9f8d7c6b5a4e3d2c1b",
+      "body": "{\"test\":true,\"monitor_id\":\"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\",\"matched\":\"example.com\"}",
+      "signature": "sha256=d82d21be805bb9a6b86083b88f6dec2ce1ebcee5b88d3f434a95d2a9c78a030c"
+    },
+    {
+      "name": "valid_unicode_body",
+      "kind": "hit",
+      "valid": true,
+      "secret": "4b7c9e2a1f8d036b5c4e7a9f2d1b0c8e3f6a5d4c2b1a0e9f8d7c6b5a4e3d2c1b",
+      "body": "{\"hit_id\":\"22222222-3333-4444-8555-666666666666\",\"monitor_id\":\"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\",\"matched\":\"example.com\",\"network\":\"telegram\",\"source\":\"example_channel\",\"site_id\":null,\"url\":\"https://t.me/example_channel/42\",\"version_id\":987655,\"title\":\"漏洩データ — утечка данных 🔐\",\"snippet\":\"日本語とКириллицаを含む投稿で example.com が言及されました。\",\"first_seen\":\"2026-04-02T08:15:30Z\",\"published_at\":null,\"deleted_at\":null,\"kind\":null,\"lang\":\"ja\"}",
+      "signature": "sha256=f61b59d5bcae1b4074499f694b4c3248ce2ad7b221e807df9108d9f73307d5ac"
+    },
+    {
+      "name": "invalid_tampered_body",
+      "kind": "hit",
+      "valid": false,
+      "secret": "4b7c9e2a1f8d036b5c4e7a9f2d1b0c8e3f6a5d4c2b1a0e9f8d7c6b5a4e3d2c1b",
+      "body": "{\"hit_id\":\"11111111-2222-4333-8444-555555555555\",\"monitor_id\":\"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\",\"matched\":\"example.com\",\"network\":\"onion\",\"source\":\"example-leak-blog\",\"site_id\":42,\"url\":\"http://example2345672345672345672345672345672345672345672345.onion/posts/1001\",\"version_id\":987655,\"title\":\"Customer database dump for example.com\",\"snippet\":\"...credentials and archives referencing example.com were listed...\",\"first_seen\":\"2026-04-01T12:34:56Z\",\"published_at\":\"2026-04-01T12:00:00Z\",\"deleted_at\":null,\"kind\":\"leak_site\",\"lang\":\"en\"}",
+      "signature": "sha256=033cda3dc2bfd7b1cb2a5f7ccfd00d3019cfb8dd511e266b3f982868e4896387"
+    },
+    {
+      "name": "invalid_wrong_secret",
+      "kind": "hit",
+      "valid": false,
+      "secret": "0000000000000000000000000000000000000000000000000000000000000001",
+      "body": "{\"hit_id\":\"11111111-2222-4333-8444-555555555555\",\"monitor_id\":\"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\",\"matched\":\"example.com\",\"network\":\"onion\",\"source\":\"example-leak-blog\",\"site_id\":42,\"url\":\"http://example2345672345672345672345672345672345672345672345.onion/posts/1001\",\"version_id\":987654,\"title\":\"Customer database dump for example.com\",\"snippet\":\"...credentials and archives referencing example.com were listed...\",\"first_seen\":\"2026-04-01T12:34:56Z\",\"published_at\":\"2026-04-01T12:00:00Z\",\"deleted_at\":null,\"kind\":\"leak_site\",\"lang\":\"en\"}",
+      "signature": "sha256=033cda3dc2bfd7b1cb2a5f7ccfd00d3019cfb8dd511e266b3f982868e4896387"
+    },
+    {
+      "name": "invalid_missing_prefix",
+      "kind": "hit",
+      "valid": false,
+      "secret": "4b7c9e2a1f8d036b5c4e7a9f2d1b0c8e3f6a5d4c2b1a0e9f8d7c6b5a4e3d2c1b",
+      "body": "{\"hit_id\":\"11111111-2222-4333-8444-555555555555\",\"monitor_id\":\"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\",\"matched\":\"example.com\",\"network\":\"onion\",\"source\":\"example-leak-blog\",\"site_id\":42,\"url\":\"http://example2345672345672345672345672345672345672345672345.onion/posts/1001\",\"version_id\":987654,\"title\":\"Customer database dump for example.com\",\"snippet\":\"...credentials and archives referencing example.com were listed...\",\"first_seen\":\"2026-04-01T12:34:56Z\",\"published_at\":\"2026-04-01T12:00:00Z\",\"deleted_at\":null,\"kind\":\"leak_site\",\"lang\":\"en\"}",
+      "signature": "033cda3dc2bfd7b1cb2a5f7ccfd00d3019cfb8dd511e266b3f982868e4896387"
+    },
+    {
+      "name": "invalid_hex",
+      "kind": "hit",
+      "valid": false,
+      "secret": "4b7c9e2a1f8d036b5c4e7a9f2d1b0c8e3f6a5d4c2b1a0e9f8d7c6b5a4e3d2c1b",
+      "body": "{\"hit_id\":\"11111111-2222-4333-8444-555555555555\",\"monitor_id\":\"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\",\"matched\":\"example.com\",\"network\":\"onion\",\"source\":\"example-leak-blog\",\"site_id\":42,\"url\":\"http://example2345672345672345672345672345672345672345672345.onion/posts/1001\",\"version_id\":987654,\"title\":\"Customer database dump for example.com\",\"snippet\":\"...credentials and archives referencing example.com were listed...\",\"first_seen\":\"2026-04-01T12:34:56Z\",\"published_at\":\"2026-04-01T12:00:00Z\",\"deleted_at\":null,\"kind\":\"leak_site\",\"lang\":\"en\"}",
+      "signature": "sha256=zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+    },
+    {
+      "name": "invalid_empty_signature",
+      "kind": "hit",
+      "valid": false,
+      "secret": "4b7c9e2a1f8d036b5c4e7a9f2d1b0c8e3f6a5d4c2b1a0e9f8d7c6b5a4e3d2c1b",
+      "body": "{\"hit_id\":\"11111111-2222-4333-8444-555555555555\",\"monitor_id\":\"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\",\"matched\":\"example.com\",\"network\":\"onion\",\"source\":\"example-leak-blog\",\"site_id\":42,\"url\":\"http://example2345672345672345672345672345672345672345672345.onion/posts/1001\",\"version_id\":987654,\"title\":\"Customer database dump for example.com\",\"snippet\":\"...credentials and archives referencing example.com were listed...\",\"first_seen\":\"2026-04-01T12:34:56Z\",\"published_at\":\"2026-04-01T12:00:00Z\",\"deleted_at\":null,\"kind\":\"leak_site\",\"lang\":\"en\"}",
+      "signature": ""
+    }
+  ]
+}

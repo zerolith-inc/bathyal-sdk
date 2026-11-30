@@ -1,0 +1,56 @@
+name: Sync OpenAPI Spec
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * *"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    name: Fetch spec and regenerate SDKs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: typescript/pnpm-lock.yaml
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - run: pnpm --dir typescript install --frozen-lockfile
+      - run: uv sync --project python --frozen
+
+      - name: Fetch OpenAPI specification
+        run: |
+          curl -fsSL https://api.bathyal.ai/openapi.json \
+            | python3 -m json.tool --indent 2 > openapi/bathyal.json
+
+      - name: Regenerate SDKs
+        run: ./scripts/generate.sh all
+
+      - name: Open Pull Request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: chore/sync-openapi-spec
+          delete-branch: true
+          commit-message: "chore(openapi): sync spec and regenerate SDKs"
+          title: "chore(openapi): sync spec and regenerate SDKs"
+          body: |
+            Automated sync of `openapi/bathyal.json` from `https://api.bathyal.ai/openapi.json` and regeneration of TypeScript, Python, and Rust SDKs.
