@@ -762,48 +762,13 @@ async fn run_api(client: &Bathyal, args: ApiArgs) -> Result<(), CliError> {
         None => None,
     };
 
-    let normalized_path = normalize_api_path(&args.path);
-    let idempotent = matches!(
-        method,
-        Method::GET | Method::HEAD | Method::OPTIONS | Method::DELETE
-    ) || (method == Method::POST
-        && matches!(
-            normalized_path.as_str(),
-            "/v1/search" | "/v1/fetch" | "/v1/extract"
-        ));
+    let normalized_path = bathyal::client::normalize_api_path(&args.path);
     let is_fetch = method == Method::POST && normalized_path == "/v1/fetch";
     let raw = client
-        .raw_request(
-            method,
-            &args.path,
-            &[],
-            json_body.as_ref(),
-            None,
-            idempotent,
-        )
+        .raw_request(method, &args.path, &[], json_body.as_ref(), None, false)
         .await
         .map_err(|error| CliError::Sdk { error, is_fetch })?;
     write_verbatim(&raw.body)
-}
-
-fn normalize_api_path(path_and_query: &str) -> String {
-    let trimmed = path_and_query.trim();
-    let path_only = trimmed.split(['?', '#']).next().unwrap_or("");
-    let mut segments: Vec<&str> = Vec::new();
-    for segment in path_only.split('/') {
-        match segment {
-            "" | "." => {}
-            ".." => {
-                segments.pop();
-            }
-            other => segments.push(other),
-        }
-    }
-    if segments.is_empty() {
-        "/".to_string()
-    } else {
-        format!("/{}", segments.join("/"))
-    }
 }
 
 async fn run_auth(

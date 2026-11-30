@@ -747,15 +747,12 @@ impl Bathyal {
     }
 }
 
-fn normalize_api_path(path_and_query: &str) -> String {
+pub fn normalize_api_path(path_and_query: &str) -> String {
     let trimmed = path_and_query.trim();
     let without_leading = trimmed.trim_start_matches('/');
     let parsed_path = Url::parse(&format!("http://bathyal.invalid/{without_leading}"))
         .map(|u| u.path().to_string())
-        .unwrap_or_else(|_| {
-            let base = trimmed.split(['?', '#']).next().unwrap_or("");
-            format!("/{}", base.trim_matches('/'))
-        });
+        .unwrap_or_else(|_| "/".to_string());
     let collapsed: Vec<&str> = parsed_path.split('/').filter(|s| !s.is_empty()).collect();
     if collapsed.is_empty() {
         "/".to_string()
