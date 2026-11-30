@@ -6,12 +6,23 @@ export type CreateMonitorRequest =
   components["schemas"]["CreateMonitorRequest"];
 export type CreateMonitorResponse =
   components["schemas"]["CreateMonitorResponse"];
+export type CredentialExposure = components["schemas"]["CredentialExposure"];
 export type ErrorResponse = components["schemas"]["ErrorResponse"];
+export type ExcerptsConfig = components["schemas"]["ExcerptsConfig"];
+export type ExtractMethod = components["schemas"]["ExtractMethod"];
+export type ExtractRequest = components["schemas"]["ExtractRequest"];
+export type ExtractResponse = components["schemas"]["ExtractResponse"];
+export type ExtractType = components["schemas"]["ExtractType"];
+export type ExtractionMeta = components["schemas"]["ExtractionMeta"];
 export type FetchRequest = components["schemas"]["FetchRequest"];
 export type FetchResult = components["schemas"]["FetchResult"];
 export type Hit = components["schemas"]["Hit"];
 export type HitDeliveryStatus = components["schemas"]["HitDeliveryStatus"];
 export type HitsResponse = components["schemas"]["HitsResponse"];
+export type Identifier = components["schemas"]["Identifier"];
+export type Indicator = components["schemas"]["Indicator"];
+export type IndicatorKind = components["schemas"]["IndicatorKind"];
+export type Listing = components["schemas"]["Listing"];
 export type Monitor = components["schemas"]["Monitor"];
 export type MonitorDeliverySummary =
   components["schemas"]["MonitorDeliverySummary"];
@@ -22,8 +33,12 @@ export type MonitorsResponse = components["schemas"]["MonitorsResponse"];
 export type MutableMonitorStatus =
   components["schemas"]["MutableMonitorStatus"];
 export type Network = components["schemas"]["Network"];
+export type PlannedIdentifier = components["schemas"]["PlannedIdentifier"];
+export type Post = components["schemas"]["Post"];
 export type RotateSecretResponse =
   components["schemas"]["RotateSecretResponse"];
+export type SearchMode = components["schemas"]["SearchMode"];
+export type SearchPlan = components["schemas"]["SearchPlan"];
 export type SearchRequest = components["schemas"]["SearchRequest"];
 export type SearchResponse = components["schemas"]["SearchResponse"];
 export type SearchResult = components["schemas"]["SearchResult"];
@@ -36,6 +51,7 @@ export type UpdateMonitorResponse =
 export type VersionDetail = components["schemas"]["VersionDetail"];
 export type VersionIdentifier = components["schemas"]["VersionIdentifier"];
 export type VersionSummary = components["schemas"]["VersionSummary"];
+export type Victim = components["schemas"]["Victim"];
 export type WebhookHit = components["schemas"]["WebhookHit"];
 export type WebhookTest = components["schemas"]["WebhookTest"];
 

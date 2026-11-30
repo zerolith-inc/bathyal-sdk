@@ -29,10 +29,11 @@ pub enum SearchError {
     Status403(models::ErrorResponse),
     Status429(models::ErrorResponse),
     Status500(models::ErrorResponse),
+    Status503(models::ErrorResponse),
     UnknownValue(serde_json::Value),
 }
 
-/// Searches indexed Tor v3 onion pages and Telegram posts by full-text query, phrase, or exact identifier with optional time, language, site kind, network, and liveness filters.
+/// Searches indexed Tor v3 onion pages and Telegram posts using a keyword/identifier `query` or natural-language `objective` with optional hybrid semantic retrieval (`mode`), cross-lingual query expansion, neural reranking, redacted Markdown `excerpts`, and time, language, site kind, network, and liveness filters.
 pub async fn search(
     configuration: &configuration::Configuration,
     params: SearchParams,

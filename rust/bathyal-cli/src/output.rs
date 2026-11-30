@@ -1,8 +1,8 @@
 use std::io::{self, IsTerminal, Write};
 
 use bathyal::models::{
-    Hit, HitsResponse, Monitor, MonitorsResponse, RotateSecretResponse, SearchResponse,
-    TestWebhookResponse,
+    ExtractResponse, Hit, HitsResponse, Monitor, MonitorsResponse, RotateSecretResponse,
+    SearchResponse, TestWebhookResponse,
 };
 use bathyal::{BathyalError, CreateMonitorResponse, UpdateMonitorResponse};
 use serde_json::json;
@@ -146,7 +146,11 @@ pub fn print_search_results(res: &SearchResponse) -> Result<(), CliError> {
             "2",
         );
         out.push_str(&format!("{header}\n{meta}\n{}\n", item.url));
-        if !item.snippet.is_empty() {
+        if !item.excerpts.is_empty() {
+            for excerpt in &item.excerpts {
+                out.push_str(&format!("{excerpt}\n"));
+            }
+        } else if !item.snippet.is_empty() {
             out.push_str(&format!("{}\n", item.snippet));
         }
         out.push('\n');
@@ -154,6 +158,102 @@ pub fn print_search_results(res: &SearchResponse) -> Result<(), CliError> {
     if let Some(ref cursor) = res.cursor {
         out.push_str(&format!("next_cursor: {cursor}\n"));
     }
+    write_text(&out)
+}
+
+pub fn print_extract_response(res: &ExtractResponse) -> Result<(), CliError> {
+    let title = res.title.as_deref().unwrap_or("(untitled)");
+    let header = style_stdout(title, "1");
+    let version = res
+        .version_id
+        .map(|v| v.to_string())
+        .unwrap_or_else(|| "live".to_string());
+    let kind = res
+        .kind
+        .map(|k| k.to_string())
+        .unwrap_or_else(|| "-".to_string());
+    let meta = style_stdout(
+        &format!(
+            "[{}] version={} source={} kind={} complete={} truncated={}",
+            res.network,
+            version,
+            res.source,
+            kind,
+            res.extraction.complete,
+            res.extraction.truncated
+        ),
+        "2",
+    );
+
+    let mut out = format!("{header}\n{meta}\n{}\n", res.url);
+    out.push_str(&format!(
+        "victims={} listings={} posts={} identifiers={} indicators={} credential_exposure={}\n",
+        res.victims.len(),
+        res.listings.len(),
+        res.posts.len(),
+        res.identifiers.len(),
+        res.indicators.len(),
+        if res.credential_exposure.detected {
+            format!("detected({})", res.credential_exposure.count)
+        } else {
+            "none".to_string()
+        }
+    ));
+
+    if !res.victims.is_empty() {
+        out.push_str("\nVictims:\n");
+        for v in &res.victims {
+            out.push_str(&format!("- {}", v.name));
+            if let Some(ref domain) = v.domain {
+                out.push_str(&format!(" ({domain})"));
+            }
+            if let Some(ref country) = v.country {
+                out.push_str(&format!(" [{country}]"));
+            }
+            if let Some(ref size) = v.data_size {
+                out.push_str(&format!(" size={size}"));
+            }
+            out.push('\n');
+        }
+    }
+
+    if !res.listings.is_empty() {
+        out.push_str("\nListings:\n");
+        for l in &res.listings {
+            out.push_str(&format!("- {}", l.title));
+            if let Some(ref price) = l.price {
+                out.push_str(&format!(" ({price})"));
+            }
+            if let Some(ref vendor) = l.vendor {
+                out.push_str(&format!(" by {vendor}"));
+            }
+            out.push('\n');
+        }
+    }
+
+    if !res.posts.is_empty() {
+        out.push_str("\nPosts:\n");
+        for p in &res.posts {
+            let author = p.author.as_deref().unwrap_or("unknown");
+            let post_title = p.title.as_deref().unwrap_or("(no title)");
+            out.push_str(&format!("- {post_title} [author={author}]\n"));
+        }
+    }
+
+    if !res.identifiers.is_empty() {
+        out.push_str("\nIdentifiers:\n");
+        for id in &res.identifiers {
+            out.push_str(&format!("- {}: {}\n", id.kind, id.value));
+        }
+    }
+
+    if !res.indicators.is_empty() {
+        out.push_str("\nIndicators:\n");
+        for ioc in &res.indicators {
+            out.push_str(&format!("- {}: {}\n", ioc.kind, ioc.value));
+        }
+    }
+
     write_text(&out)
 }
 

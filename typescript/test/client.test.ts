@@ -11,15 +11,29 @@ import {
   BathyalError,
   ConflictError,
   ConnectionError,
+  type ExcerptsConfig,
+  type ExtractRequest,
+  type ExtractResponse,
   ForbiddenError,
   InsufficientBalanceError,
   InvalidRequestError,
   NotFoundError,
   RateLimitError,
   SDK_VERSION,
+  type SearchMode,
+  type SearchPlan,
+  type SearchRequest,
+  type SearchResponse,
   ServerError,
   TimeoutError,
 } from "../src/index.js";
+
+const SAMPLE_SEARCH_PLAN = {
+  mode: "keyword",
+  queries: ["example.com"],
+  identifiers: [{ kind: "domain", value: "example.com" }],
+  reranked: false,
+};
 
 const SAMPLE_SEARCH_RESULT = {
   site_id: 42,
@@ -31,6 +45,7 @@ const SAMPLE_SEARCH_RESULT = {
   version_id: 101,
   title: "Leak",
   snippet: "snippet",
+  excerpts: [],
   first_seen: "2026-04-01T00:00:00Z",
   last_seen: "2026-04-02T00:00:00Z",
   published_at: null,
@@ -38,6 +53,51 @@ const SAMPLE_SEARCH_RESULT = {
   lang: "en",
   kind: "leak_site",
   score: 1.25,
+};
+
+const SAMPLE_EXTRACT_RESPONSE = {
+  version_id: 101,
+  url: "http://example.onion/post/1",
+  network: "onion",
+  source: "example.onion",
+  site_id: 42,
+  kind: "leak_site",
+  title: "Leak",
+  lang: "en",
+  event_at: "2026-04-01T00:00:00Z",
+  deleted_at: null,
+  victims: [
+    {
+      name: "Acme Corp",
+      domain: "acme.example",
+      country: "US",
+      industry: "Healthcare",
+      data_size: "420 GB",
+      published: "2026-04-01",
+      deadline: null,
+      description: "Internal files exposed.",
+      method: "model",
+    },
+  ],
+  listings: [],
+  posts: [
+    {
+      author: "operator",
+      title: "Acme update",
+      date: "2026-04-01",
+      posted_at: null,
+      text: "Sample leak post.",
+      method: "rules",
+    },
+  ],
+  identifiers: [{ kind: "domain", value: "acme.example" }],
+  indicators: [{ kind: "cve", value: "CVE-2026-0001" }],
+  credential_exposure: { detected: false, count: 0 },
+  extraction: {
+    types: ["victims", "posts"],
+    complete: true,
+    truncated: false,
+  },
 };
 
 const SAMPLE_MONITOR = {
@@ -162,11 +222,18 @@ describe("Bathyal client over local HTTP server", () => {
         if (req.method === "POST" && url.pathname === "/v1/search") {
           res.writeHead(200, { "content-type": "application/json" });
           res.end(
-            JSON.stringify({ results: [SAMPLE_SEARCH_RESULT], cursor: null }),
+            JSON.stringify({
+              results: [SAMPLE_SEARCH_RESULT],
+              cursor: null,
+              plan: SAMPLE_SEARCH_PLAN,
+            }),
           );
         } else if (req.method === "POST" && url.pathname === "/v1/fetch") {
           res.writeHead(200, { "content-type": "application/json" });
           res.end(JSON.stringify(SAMPLE_FETCH_RESULT));
+        } else if (req.method === "POST" && url.pathname === "/v1/extract") {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify(SAMPLE_EXTRACT_RESPONSE));
         } else if (
           req.method === "GET" &&
           url.pathname === "/v1/versions/101"
@@ -270,12 +337,13 @@ describe("Bathyal client over local HTTP server", () => {
     }
   });
 
-  it("exercises all 13 operations with expected headers and content negotiation", async () => {
+  it("exercises all 14 client methods with expected headers and content negotiation", async () => {
     recorded = [];
     const client = new Bathyal({ apiKey: "bth_test_key", baseUrl });
 
     const searchRes = await client.search({ query: "example.com", limit: 10 });
     expect(searchRes.results).toHaveLength(1);
+    expect(searchRes.plan.mode).toBe("keyword");
     expect(recorded[0]?.headers.authorization).toBe("Bearer bth_test_key");
     expect(recorded[0]?.headers["user-agent"]).toBe(
       `bathyal-ts/${SDK_VERSION}`,
@@ -284,14 +352,26 @@ describe("Bathyal client over local HTTP server", () => {
     const fetchRes = await client.fetch({ url: "http://example.onion/post/1" });
     expect(fetchRes.status).toBe(200);
 
+    const extractReq = {
+      version_id: 101,
+      types: ["victims", "posts"],
+    } satisfies ExtractRequest;
+    const extractRes: ExtractResponse = await client.extract(extractReq);
+    expect(extractRes.victims).toHaveLength(1);
+    expect(extractRes.extraction.complete).toBe(true);
+    expect(JSON.parse(recorded[2]?.body ?? "{}")).toEqual({
+      version_id: 101,
+      types: ["victims", "posts"],
+    });
+
     const versionDetail = await client.getVersion(101);
     expect(versionDetail.version_id).toBe(101);
     expect(versionDetail.markdown).toBe("# Leak\n\nBody text.");
-    expect(recorded[2]?.headers.accept).toBe("application/json");
+    expect(recorded[3]?.headers.accept).toBe("application/json");
 
     const versionMd = await client.getVersionMarkdown(101);
     expect(versionMd).toBe("# Leak\n\nBody text.");
-    expect(recorded[3]?.headers.accept).toBe("text/markdown");
+    expect(recorded[4]?.headers.accept).toBe("text/markdown");
 
     const created = await client.createMonitor({
       kind: "domain",
@@ -322,21 +402,67 @@ describe("Bathyal client over local HTTP server", () => {
       delivery_status: "delivered",
     });
     expect(monitorHits.hits).toHaveLength(1);
-    expect(recorded[10]?.url).toContain("limit=5");
-    expect(recorded[10]?.url).toContain("delivery_status=delivered");
+    expect(recorded[11]?.url).toContain("limit=5");
+    expect(recorded[11]?.url).toContain("delivery_status=delivered");
 
     const orgHits = await client.listHits({
       limit: 10,
       delivery_status: "failed",
     });
     expect(orgHits.hits).toHaveLength(1);
-    expect(recorded[11]?.url).toContain("delivery_status=failed");
+    expect(recorded[12]?.url).toContain("delivery_status=failed");
 
     const redelivered = await client.redeliverHit(
       SAMPLE_MONITOR.id,
       SAMPLE_HIT.id,
     );
     expect(redelivered.id).toBe(SAMPLE_HIT.id);
+  });
+
+  it("supports semantic search with objective, mode, and excerpts", async () => {
+    recorded = [];
+    nextHandler = (_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          results: [
+            {
+              ...SAMPLE_SEARCH_RESULT,
+              excerpts: ["Acme Corp healthcare breach posted."],
+            },
+          ],
+          cursor: null,
+          plan: {
+            mode: "hybrid",
+            queries: ["healthcare ransomware victims"],
+            identifiers: [],
+            reranked: true,
+          },
+        }),
+      );
+    };
+
+    const client = new Bathyal({ apiKey: "bth_test_key", baseUrl });
+    const mode = "hybrid" satisfies SearchMode;
+    const excerpts = { max_chars_per_result: 1500 } satisfies ExcerptsConfig;
+    const request = {
+      objective: "Find recent ransomware victims in healthcare",
+      mode,
+      excerpts,
+    } satisfies SearchRequest;
+    const res: SearchResponse = await client.search(request);
+    const plan: SearchPlan = res.plan;
+
+    expect(plan.mode).toBe("hybrid");
+    expect(plan.reranked).toBe(true);
+    expect(res.results[0]?.excerpts).toEqual([
+      "Acme Corp healthcare breach posted.",
+    ]);
+    expect(JSON.parse(recorded[0]?.body ?? "{}")).toEqual({
+      objective: "Find recent ransomware victims in healthcare",
+      mode: "hybrid",
+      excerpts: { max_chars_per_result: 1500 },
+    });
   });
 
   it("maps HTTP errors, X-Request-Id, and non-JSON error bodies", async () => {
@@ -456,11 +582,12 @@ describe("Retry invariants", () => {
     expect(attempts).toBe(3);
   });
 
-  it("retries 500 and 503 for search, fetch, GET, and DELETE", async () => {
+  it("retries 500 and 503 for search, fetch, extract, GET, and DELETE", async () => {
     for (const status of [500, 503]) {
       for (const op of [
         "search",
         "fetch",
+        "extract",
         "getVersion",
         "deleteMonitor",
       ] as const) {
@@ -477,13 +604,26 @@ describe("Retry invariants", () => {
             return new Response(null, { status: 204 });
           }
           if (op === "search") {
-            return new Response(JSON.stringify({ results: [], cursor: null }), {
+            return new Response(
+              JSON.stringify({
+                results: [],
+                cursor: null,
+                plan: SAMPLE_SEARCH_PLAN,
+              }),
+              {
+                status: 200,
+                headers: { "content-type": "application/json" },
+              },
+            );
+          }
+          if (op === "fetch") {
+            return new Response(JSON.stringify(SAMPLE_FETCH_RESULT), {
               status: 200,
               headers: { "content-type": "application/json" },
             });
           }
-          if (op === "fetch") {
-            return new Response(JSON.stringify(SAMPLE_FETCH_RESULT), {
+          if (op === "extract") {
+            return new Response(JSON.stringify(SAMPLE_EXTRACT_RESPONSE), {
               status: 200,
               headers: { "content-type": "application/json" },
             });
@@ -506,9 +646,11 @@ describe("Retry invariants", () => {
               ? client.search({ query: "test" })
               : op === "fetch"
                 ? client.fetch({ url: "http://example.onion" })
-                : op === "getVersion"
-                  ? client.getVersion(101)
-                  : client.deleteMonitor(SAMPLE_MONITOR.id);
+                : op === "extract"
+                  ? client.extract({ version_id: 101 })
+                  : op === "getVersion"
+                    ? client.getVersion(101)
+                    : client.deleteMonitor(SAMPLE_MONITOR.id);
           await vi.runAllTimersAsync();
           await promise;
           expect(attempts).toBe(2);
@@ -519,7 +661,7 @@ describe("Retry invariants", () => {
     }
   });
 
-  it("NEVER retries 502 or 504 even on fetch, search, or GET", async () => {
+  it("NEVER retries 502 or 504 even on fetch, extract, search, or GET", async () => {
     for (const status of [502, 504]) {
       let attempts = 0;
       const mockFetch: typeof globalThis.fetch = async () => {
@@ -536,6 +678,12 @@ describe("Retry invariants", () => {
       });
       await expect(
         client.fetch({ url: "http://example.onion" }),
+      ).rejects.toBeInstanceOf(ServerError);
+      expect(attempts).toBe(1);
+
+      attempts = 0;
+      await expect(
+        client.extract({ url: "http://example.onion" }),
       ).rejects.toBeInstanceOf(ServerError);
       expect(attempts).toBe(1);
 
@@ -654,6 +802,85 @@ describe("Retry invariants", () => {
       await vi.advanceTimersByTimeAsync(1);
       const res = await promise;
       expect(res.monitors).toEqual([]);
+      expect(attempts).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("honors Retry-After: 120 on extract without capping sleep to 60s", async () => {
+    let attempts = 0;
+    const mockFetch: typeof globalThis.fetch = async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        return new Response(JSON.stringify({ error: "slow down" }), {
+          status: 429,
+          headers: {
+            "content-type": "application/json",
+            "retry-after": "120",
+          },
+        });
+      }
+      return new Response(JSON.stringify(SAMPLE_EXTRACT_RESPONSE), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+
+    vi.useFakeTimers();
+    try {
+      const client = new Bathyal({
+        apiKey: "bth_key",
+        maxRetries: 1,
+        fetch: mockFetch,
+      });
+      const promise = client.extract({ version_id: 101 });
+      await vi.advanceTimersByTimeAsync(119_999);
+      expect(attempts).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      const res = await promise;
+      expect(res.version_id).toBe(101);
+      expect(attempts).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("honors Retry-After: 120 on 503 without capping sleep", async () => {
+    let attempts = 0;
+    const mockFetch: typeof globalThis.fetch = async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        return new Response(
+          JSON.stringify({ error: "service temporarily unavailable" }),
+          {
+            status: 503,
+            headers: {
+              "content-type": "application/json",
+              "retry-after": "120",
+            },
+          },
+        );
+      }
+      return new Response(JSON.stringify(SAMPLE_EXTRACT_RESPONSE), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+
+    vi.useFakeTimers();
+    try {
+      const client = new Bathyal({
+        apiKey: "bth_key",
+        maxRetries: 1,
+        fetch: mockFetch,
+      });
+      const promise = client.extract({ version_id: 101 });
+      await vi.advanceTimersByTimeAsync(119_999);
+      expect(attempts).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      const res = await promise;
+      expect(res.version_id).toBe(101);
       expect(attempts).toBe(2);
     } finally {
       vi.useRealTimers();

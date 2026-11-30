@@ -17,8 +17,13 @@ const client = new Bathyal({
   apiKey: process.env.BATHYAL_API_KEY, // default
 });
 
-// Search indexed onion pages and Telegram posts
+// Search indexed onion pages and Telegram posts (keyword or semantic objective)
 const results = await client.search({ query: "example.com", limit: 20 });
+const semantic = await client.search({
+  objective: "Find recent ransomware victims in healthcare",
+  mode: "hybrid",
+  excerpts: { max_chars_per_result: 1200 },
+});
 
 // Lazy pagination (maxItems is required because each search page is billed)
 for await (const item of client.searchIter({ query: "example.com", maxItems: 50 })) {
@@ -27,6 +32,12 @@ for await (const item of client.searchIter({ query: "example.com", maxItems: 50 
 
 // Fetch a live v3 onion page or archived snapshot
 const page = await client.fetch({ url: "http://example...onion/" });
+
+// Extract structured victims, listings, posts, identifiers, and IOCs
+const extracted = await client.extract({
+  version_id: results.results[0]!.version_id,
+  types: ["victims", "posts"],
+});
 
 // Retrieve archived version JSON metadata or raw Markdown
 const detail = await client.getVersion(results.results[0]!.version_id);

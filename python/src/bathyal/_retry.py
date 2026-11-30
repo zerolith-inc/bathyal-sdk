@@ -5,20 +5,26 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
+import httpx
+
 from ._generated.models import (
     CreateMonitorRequest,
+    ExcerptsConfig,
+    ExtractRequest,
+    ExtractType,
     FetchRequest,
     HitDeliveryStatus,
     MonitorFilters,
     MonitorKind,
     MutableMonitorStatus,
     Network,
+    SearchMode,
     SearchRequest,
     SiteKind,
     UpdateMonitorRequest,
 )
 from ._version import __version__
-from .errors import AuthenticationError, BathyalError, RateLimitError
+from .errors import AuthenticationError, BathyalError, RateLimitError, parse_retry_after
 
 DEFAULT_BASE_URL = "https://api.bathyal.ai"
 DEFAULT_TIMEOUT = 70.0
@@ -68,15 +74,26 @@ def backoff_delay_seconds(attempt: int) -> float:
     return min(INITIAL_BACKOFF_SECONDS * (2**attempt), MAX_BACKOFF_SECONDS)
 
 
-def retry_delay_seconds(attempt: int, error: BathyalError | None = None) -> float:
+def retry_delay_seconds(
+    attempt: int,
+    error: BathyalError | None = None,
+    response: httpx.Response | None = None,
+) -> float:
     if isinstance(error, RateLimitError) and error.retry_after is not None:
         return error.retry_after
+    if response is not None and response.status_code == 503:
+        retry_after = parse_retry_after(response.headers.get("retry-after"))
+        if retry_after is not None:
+            return retry_after
     return backoff_delay_seconds(attempt)
 
 
 def build_search_body(
-    query: str,
+    query: str | None = None,
     *,
+    objective: str | None = None,
+    mode: SearchMode | str | None = None,
+    excerpts: ExcerptsConfig | dict[str, Any] | None = None,
     alive: bool | None = None,
     as_of: datetime | str | None = None,
     cursor: str | None = None,
@@ -91,6 +108,9 @@ def build_search_body(
     req = SearchRequest.model_validate(
         {
             "query": query,
+            "objective": objective,
+            "mode": mode,
+            "excerpts": excerpts,
             "alive": alive,
             "as_of": as_of,
             "cursor": cursor,
@@ -112,6 +132,24 @@ def build_fetch_body(
     as_of: datetime | str | None = None,
 ) -> dict[str, Any]:
     req = FetchRequest.model_validate({"url": url, "as_of": as_of})
+    return req.model_dump(mode="json", exclude_none=True)
+
+
+def build_extract_body(
+    *,
+    url: str | None = None,
+    version_id: int | None = None,
+    as_of: datetime | str | None = None,
+    types: Sequence[ExtractType | str] | None = None,
+) -> dict[str, Any]:
+    req = ExtractRequest.model_validate(
+        {
+            "url": url,
+            "version_id": version_id,
+            "as_of": as_of,
+            "types": list(types) if types is not None else None,
+        }
+    )
     return req.model_dump(mode="json", exclude_none=True)
 
 

@@ -122,6 +122,7 @@ impl From<&str> for ContentType {
     }
 }
 
+pub mod extract_api;
 pub mod fetch_api;
 pub mod monitors_api;
 pub mod search_api;

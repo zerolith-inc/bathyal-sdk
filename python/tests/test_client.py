@@ -18,6 +18,8 @@ from bathyal import (
     BathyalTimeoutError,
     ConflictError,
     CreateMonitorResponse,
+    ExcerptsConfig,
+    ExtractResponse,
     FetchResult,
     ForbiddenError,
     Hit,
@@ -36,6 +38,13 @@ from bathyal import (
 )
 from bathyal import TestWebhookResponse as WebhookTestResult
 
+SAMPLE_SEARCH_PLAN = {
+    "mode": "keyword",
+    "queries": ["example.com"],
+    "identifiers": [{"kind": "domain", "value": "example.com"}],
+    "reranked": False,
+}
+
 SAMPLE_SEARCH_RESULT = {
     "site_id": 42,
     "network": "onion",
@@ -46,6 +55,7 @@ SAMPLE_SEARCH_RESULT = {
     "version_id": 101,
     "title": "Leak",
     "snippet": "snippet",
+    "excerpts": [],
     "first_seen": "2026-04-01T00:00:00Z",
     "last_seen": "2026-04-02T00:00:00Z",
     "published_at": None,
@@ -53,6 +63,51 @@ SAMPLE_SEARCH_RESULT = {
     "lang": "en",
     "kind": "leak_site",
     "score": 1.25,
+}
+
+SAMPLE_EXTRACT_RESPONSE = {
+    "version_id": 101,
+    "url": "http://example.onion/post/1",
+    "network": "onion",
+    "source": "example.onion",
+    "site_id": 42,
+    "kind": "leak_site",
+    "title": "Leak",
+    "lang": "en",
+    "event_at": "2026-04-01T00:00:00Z",
+    "deleted_at": None,
+    "victims": [
+        {
+            "name": "Acme Corp",
+            "domain": "acme.example",
+            "country": "US",
+            "industry": "Healthcare",
+            "data_size": "420 GB",
+            "published": "2026-04-01",
+            "deadline": None,
+            "description": "Internal files exposed.",
+            "method": "model",
+        }
+    ],
+    "listings": [],
+    "posts": [
+        {
+            "author": "operator",
+            "title": "Acme update",
+            "date": "2026-04-01",
+            "posted_at": None,
+            "text": "Sample leak post.",
+            "method": "rules",
+        }
+    ],
+    "identifiers": [{"kind": "domain", "value": "acme.example"}],
+    "indicators": [{"kind": "cve", "value": "CVE-2026-0001"}],
+    "credential_exposure": {"detected": False, "count": 0},
+    "extraction": {
+        "types": ["victims", "posts"],
+        "complete": True,
+        "truncated": False,
+    },
 }
 
 SAMPLE_MONITOR = {
@@ -145,9 +200,18 @@ def _make_router_handler(recorded: list[httpx.Request]):
         path = request.url.path
         method = request.method
         if method == "POST" and path == "/v1/search":
-            return httpx.Response(200, json={"results": [SAMPLE_SEARCH_RESULT], "cursor": None})
+            return httpx.Response(
+                200,
+                json={
+                    "results": [SAMPLE_SEARCH_RESULT],
+                    "cursor": None,
+                    "plan": SAMPLE_SEARCH_PLAN,
+                },
+            )
         if method == "POST" and path == "/v1/fetch":
             return httpx.Response(200, json=SAMPLE_FETCH_RESULT)
+        if method == "POST" and path == "/v1/extract":
+            return httpx.Response(200, json=SAMPLE_EXTRACT_RESPONSE)
         if method == "GET" and path == "/v1/versions/101":
             if request.headers.get("accept") == "application/json":
                 return httpx.Response(200, json=SAMPLE_VERSION_DETAIL)
@@ -210,14 +274,23 @@ def test_sync_all_operations() -> None:
         assert isinstance(fetch_res, FetchResult)
         assert fetch_res.status == 200
 
+        extract_res = client.extract(version_id=101, types=["victims", "posts"])
+        assert isinstance(extract_res, ExtractResponse)
+        assert len(extract_res.victims) == 1
+        assert extract_res.extraction.complete is True
+        assert json.loads(recorded[2].content) == {
+            "version_id": 101,
+            "types": ["victims", "posts"],
+        }
+
         version_detail = client.get_version(101)
         assert isinstance(version_detail, VersionDetail)
         assert version_detail.version_id == 101
-        assert recorded[2].headers["accept"] == "application/json"
+        assert recorded[3].headers["accept"] == "application/json"
 
         version_md = client.get_version_markdown(101)
         assert version_md == "# Leak\n\nBody text."
-        assert recorded[3].headers["accept"] == "text/markdown"
+        assert recorded[4].headers["accept"] == "text/markdown"
 
         created = client.create_monitor(
             kind="domain",
@@ -249,12 +322,12 @@ def test_sync_all_operations() -> None:
             SAMPLE_MONITOR["id"], limit=5, delivery_status="delivered"
         )
         assert isinstance(mon_hits, HitsResponse)
-        assert recorded[10].url.params["limit"] == "5"
-        assert recorded[10].url.params["delivery_status"] == "delivered"
+        assert recorded[11].url.params["limit"] == "5"
+        assert recorded[11].url.params["delivery_status"] == "delivered"
 
         org_hits = client.list_hits(limit=10, delivery_status="failed")
         assert isinstance(org_hits, HitsResponse)
-        assert recorded[11].url.params["delivery_status"] == "failed"
+        assert recorded[12].url.params["delivery_status"] == "failed"
 
         redelivered = client.redeliver_hit(SAMPLE_MONITOR["id"], SAMPLE_HIT["id"])
         assert isinstance(redelivered, Hit)
@@ -267,10 +340,22 @@ async def test_async_all_operations() -> None:
     async with AsyncBathyal(api_key="bth_async_key", transport=transport) as client:
         assert len((await client.search("example.com")).results) == 1
         assert (await client.fetch("http://example.onion/post/1")).status == 200
+        extract_res = await client.extract(
+            url="http://example.onion/post/1",
+            as_of="2026-04-01T00:00:00Z",
+            types=["victims"],
+        )
+        assert isinstance(extract_res, ExtractResponse)
+        assert extract_res.version_id == 101
+        assert json.loads(recorded[2].content) == {
+            "url": "http://example.onion/post/1",
+            "as_of": "2026-04-01T00:00:00Z",
+            "types": ["victims"],
+        }
         assert (await client.get_version(101)).version_id == 101
-        assert recorded[2].headers["accept"] == "application/json"
+        assert recorded[3].headers["accept"] == "application/json"
         assert await client.get_version_markdown(101) == "# Leak\n\nBody text."
-        assert recorded[3].headers["accept"] == "text/markdown"
+        assert recorded[4].headers["accept"] == "text/markdown"
         assert (await client.create_monitor(kind="domain", pattern="example.com")).secret == (
             "sec_123"
         )
@@ -287,6 +372,81 @@ async def test_async_all_operations() -> None:
             str((await client.redeliver_hit(SAMPLE_MONITOR["id"], SAMPLE_HIT["id"])).id)
             == (SAMPLE_HIT["id"])
         )
+
+
+def test_semantic_search_sync() -> None:
+    seen: list[dict] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(req.content))
+        return httpx.Response(
+            200,
+            json={
+                "results": [{**SAMPLE_SEARCH_RESULT, "excerpts": ["Acme healthcare leak."]}],
+                "cursor": None,
+                "plan": {
+                    "mode": "hybrid",
+                    "queries": ["healthcare ransomware"],
+                    "identifiers": [],
+                    "reranked": True,
+                },
+            },
+        )
+
+    with Bathyal(api_key="bth_key", transport=httpx.MockTransport(handler)) as client:
+        res = client.search(
+            objective="Find healthcare ransomware victims",
+            mode="hybrid",
+            excerpts={},
+        )
+        assert res.plan.mode.value == "hybrid"
+        assert res.plan.reranked is True
+        assert res.results[0].excerpts == ["Acme healthcare leak."]
+        assert seen[0] == {
+            "objective": "Find healthcare ransomware victims",
+            "mode": "hybrid",
+            "excerpts": {},
+        }
+
+        client.search(
+            objective="Find healthcare ransomware victims",
+            mode="hybrid",
+            excerpts=ExcerptsConfig(max_chars_per_result=1500),
+        )
+        assert seen[1]["excerpts"] == {"max_chars_per_result": 1500}
+
+
+async def test_semantic_search_async() -> None:
+    seen: list[dict] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(req.content))
+        return httpx.Response(
+            200,
+            json={
+                "results": [{**SAMPLE_SEARCH_RESULT, "excerpts": ["Acme healthcare leak."]}],
+                "cursor": None,
+                "plan": {
+                    "mode": "hybrid",
+                    "queries": ["healthcare ransomware"],
+                    "identifiers": [],
+                    "reranked": True,
+                },
+            },
+        )
+
+    async with AsyncBathyal(api_key="bth_key", transport=httpx.MockTransport(handler)) as client:
+        res = await client.search(
+            objective="Find healthcare ransomware victims",
+            mode="hybrid",
+            excerpts={"max_chars_per_result": 2000},
+        )
+        assert res.plan.mode.value == "hybrid"
+        assert seen[0] == {
+            "objective": "Find healthcare ransomware victims",
+            "mode": "hybrid",
+            "excerpts": {"max_chars_per_result": 2000},
+        }
 
 
 @pytest.mark.parametrize(
@@ -386,9 +546,9 @@ def test_retry_invariants_sync(monkeypatch: pytest.MonkeyPatch) -> None:
         assert attempts == 3
         assert slept == [1.5, 1.5]
 
-    # 2. 500 and 503 retry for idempotent ops (search, fetch, GET, DELETE)
+    # 2. 500 and 503 retry for idempotent ops (search, fetch, extract, GET, DELETE)
     for status in (500, 503):
-        for op in ("search", "fetch", "get_version", "delete_monitor"):
+        for op in ("search", "fetch", "extract", "get_version", "delete_monitor"):
             attempts = 0
 
             def handler_5xx(_req: httpx.Request, status: int = status, op: str = op):
@@ -399,9 +559,14 @@ def test_retry_invariants_sync(monkeypatch: pytest.MonkeyPatch) -> None:
                 if op == "delete_monitor":
                     return httpx.Response(204)
                 if op == "search":
-                    return httpx.Response(200, json={"results": [], "cursor": None})
+                    return httpx.Response(
+                        200,
+                        json={"results": [], "cursor": None, "plan": SAMPLE_SEARCH_PLAN},
+                    )
                 if op == "fetch":
                     return httpx.Response(200, json=SAMPLE_FETCH_RESULT)
+                if op == "extract":
+                    return httpx.Response(200, json=SAMPLE_EXTRACT_RESPONSE)
                 return httpx.Response(200, json=SAMPLE_VERSION_DETAIL)
 
             with Bathyal(
@@ -411,6 +576,8 @@ def test_retry_invariants_sync(monkeypatch: pytest.MonkeyPatch) -> None:
                     client.search("test")
                 elif op == "fetch":
                     client.fetch("http://example.onion")
+                elif op == "extract":
+                    client.extract(version_id=101)
                 elif op == "get_version":
                     client.get_version(101)
                 else:
@@ -431,6 +598,11 @@ def test_retry_invariants_sync(monkeypatch: pytest.MonkeyPatch) -> None:
         ) as client:
             with pytest.raises(ServerError):
                 client.fetch("http://example.onion")
+            assert attempts == 1
+
+            attempts = 0
+            with pytest.raises(ServerError):
+                client.extract(url="http://example.onion")
             assert attempts == 1
 
             attempts = 0
@@ -519,20 +691,46 @@ async def test_retry_invariants_async(monkeypatch: pytest.MonkeyPatch) -> None:
         assert res.monitors == []
         assert attempts == 2
 
-    # 502 never retried
-    attempts = 0
+    # 500/503 retried on extract, 502/504 never retried on extract
+    for status in (500, 503):
+        attempts = 0
 
-    def handler_502(_req: httpx.Request) -> httpx.Response:
-        nonlocal attempts
-        attempts += 1
-        return httpx.Response(502, json={"error": "onion unreachable"})
+        def handler_extract_retry(_req: httpx.Request, status: int = status) -> httpx.Response:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                return httpx.Response(status, json={"error": "transient"})
+            return httpx.Response(200, json=SAMPLE_EXTRACT_RESPONSE)
 
-    async with AsyncBathyal(
-        api_key="bth_key", max_retries=2, transport=httpx.MockTransport(handler_502)
-    ) as client:
-        with pytest.raises(ServerError):
-            await client.fetch("http://example.onion")
-        assert attempts == 1
+        async with AsyncBathyal(
+            api_key="bth_key",
+            max_retries=2,
+            transport=httpx.MockTransport(handler_extract_retry),
+        ) as client:
+            res = await client.extract(version_id=101)
+            assert res.version_id == 101
+            assert attempts == 2
+
+    # 502/504 never retried
+    for status in (502, 504):
+        attempts = 0
+
+        def handler_no_retry(_req: httpx.Request, status: int = status) -> httpx.Response:
+            nonlocal attempts
+            attempts += 1
+            return httpx.Response(status, json={"error": "upstream error"})
+
+        async with AsyncBathyal(
+            api_key="bth_key", max_retries=2, transport=httpx.MockTransport(handler_no_retry)
+        ) as client:
+            with pytest.raises(ServerError):
+                await client.fetch("http://example.onion")
+            assert attempts == 1
+
+            attempts = 0
+            with pytest.raises(ServerError):
+                await client.extract(url="http://example.onion")
+            assert attempts == 1
 
 
 def test_retry_after_120_not_capped_sync(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -577,6 +775,56 @@ async def test_retry_after_120_not_capped_async(monkeypatch: pytest.MonkeyPatch)
     ) as client:
         res = await client.list_monitors()
         assert res.monitors == []
+        assert attempts == 2
+        assert slept == [120.0]
+
+
+def test_retry_after_120_on_503_not_capped_sync(monkeypatch: pytest.MonkeyPatch) -> None:
+    slept: list[float] = []
+    monkeypatch.setattr(time, "sleep", lambda s: slept.append(s))
+    attempts = 0
+
+    def handler(_req: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(
+                503, json={"error": "temporarily unavailable"}, headers={"retry-after": "120"}
+            )
+        return httpx.Response(200, json=SAMPLE_EXTRACT_RESPONSE)
+
+    with Bathyal(
+        api_key="bth_key", max_retries=1, transport=httpx.MockTransport(handler)
+    ) as client:
+        res = client.extract(version_id=101)
+        assert res.version_id == 101
+        assert attempts == 2
+        assert slept == [120.0]
+
+
+async def test_retry_after_120_on_503_not_capped_async(monkeypatch: pytest.MonkeyPatch) -> None:
+    slept: list[float] = []
+
+    async def fake_sleep(s: float) -> None:
+        slept.append(s)
+
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+    attempts = 0
+
+    def handler(_req: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(
+                503, json={"error": "temporarily unavailable"}, headers={"retry-after": "120"}
+            )
+        return httpx.Response(200, json=SAMPLE_EXTRACT_RESPONSE)
+
+    async with AsyncBathyal(
+        api_key="bth_key", max_retries=1, transport=httpx.MockTransport(handler)
+    ) as client:
+        res = await client.extract(version_id=101)
+        assert res.version_id == 101
         assert attempts == 2
         assert slept == [120.0]
 
@@ -648,6 +896,7 @@ def test_pagination_sync() -> None:
                             {**SAMPLE_SEARCH_RESULT, "version_id": 2},
                         ],
                         "cursor": "p2",
+                        "plan": SAMPLE_SEARCH_PLAN,
                     },
                 )
             if cursor == "p2":
@@ -659,6 +908,7 @@ def test_pagination_sync() -> None:
                             {**SAMPLE_SEARCH_RESULT, "version_id": 4},
                         ],
                         "cursor": "p3",
+                        "plan": SAMPLE_SEARCH_PLAN,
                     },
                 )
             raise AssertionError("over-fetched page 3")
@@ -713,11 +963,19 @@ async def test_pagination_async() -> None:
             if body.get("cursor") is None:
                 return httpx.Response(
                     200,
-                    json={"results": [{**SAMPLE_SEARCH_RESULT, "version_id": 1}], "cursor": "p2"},
+                    json={
+                        "results": [{**SAMPLE_SEARCH_RESULT, "version_id": 1}],
+                        "cursor": "p2",
+                        "plan": SAMPLE_SEARCH_PLAN,
+                    },
                 )
             return httpx.Response(
                 200,
-                json={"results": [{**SAMPLE_SEARCH_RESULT, "version_id": 2}], "cursor": None},
+                json={
+                    "results": [{**SAMPLE_SEARCH_RESULT, "version_id": 2}],
+                    "cursor": None,
+                    "plan": SAMPLE_SEARCH_PLAN,
+                },
             )
         cursor = req.url.params.get("cursor")
         if cursor is None:

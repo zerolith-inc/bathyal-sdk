@@ -11,7 +11,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use crate::error::{error_from_response, extract_request_id, format_body_preview, BathyalError};
+use crate::error::{
+    error_from_response, extract_request_id, format_body_preview, parse_retry_after, BathyalError,
+};
 use crate::models;
 use crate::pagination::{paginate, Paginator};
 use crate::SDK_VERSION;
@@ -35,6 +37,42 @@ pub struct ListHitsParams {
     pub limit: Option<i64>,
     pub delivery_status: Option<models::HitDeliveryStatus>,
     pub cursor: Option<String>,
+}
+
+impl models::SearchRequest {
+    /// Builds a keyword or identifier search request.
+    pub fn from_query(query: impl Into<String>) -> Self {
+        Self {
+            query: Some(query.into()),
+            ..Self::new()
+        }
+    }
+
+    /// Builds a natural-language semantic search request.
+    pub fn from_objective(objective: impl Into<String>) -> Self {
+        Self {
+            objective: Some(objective.into()),
+            ..Self::new()
+        }
+    }
+}
+
+impl models::ExtractRequest {
+    /// Builds an extraction request for an archived version ID.
+    pub fn from_version_id(version_id: i64) -> Self {
+        Self {
+            version_id: Some(version_id),
+            ..Self::new()
+        }
+    }
+
+    /// Builds an extraction request for a target URL.
+    pub fn from_url(url: impl Into<String>) -> Self {
+        Self {
+            url: Some(url.into()),
+            ..Self::new()
+        }
+    }
 }
 
 /// Response returned when creating a monitor, including the one-time webhook signing secret
@@ -253,6 +291,24 @@ impl Bathyal {
             .send_json_body(
                 Method::POST,
                 &["v1", "fetch"],
+                &[],
+                Some(request),
+                None,
+                true,
+            )
+            .await?;
+        parse_json_response(raw)
+    }
+
+    /// Extracts structured intelligence from an archived version or live URL (`POST /v1/extract`).
+    pub async fn extract(
+        &self,
+        request: &models::ExtractRequest,
+    ) -> Result<models::ExtractResponse, BathyalError> {
+        let raw = self
+            .send_json_body(
+                Method::POST,
+                &["v1", "extract"],
                 &[],
                 Some(request),
                 None,
@@ -732,7 +788,17 @@ impl Bathyal {
             let bytes = response.bytes().await.unwrap_or_default();
             let err = error_from_response(status, &headers, &bytes);
             if attempt < max_retries && should_retry_status(status, idempotent) {
-                let delay = err.retry_after().unwrap_or_else(|| backoff_delay(attempt));
+                let retry_after = err.retry_after().or_else(|| {
+                    (status == 503)
+                        .then(|| {
+                            headers
+                                .get("retry-after")
+                                .and_then(|v| v.to_str().ok())
+                                .and_then(parse_retry_after)
+                        })
+                        .flatten()
+                });
+                let delay = retry_after.unwrap_or_else(|| backoff_delay(attempt));
                 (self.inner.sleeper)(delay).await;
                 continue;
             }

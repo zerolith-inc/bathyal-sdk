@@ -1,6 +1,6 @@
 # Bathyal SDKs & CLI
 
-Official client libraries and CLI for the [Bathyal](https://bathyal.ai) API, generated from `openapi/bathyal.json`.
+Official client libraries and CLI for the [Bathyal](https://bathyal.ai) API (keyword and hybrid semantic search, live/archived fetch, structured extraction, version archive, and real-time monitors), generated from `openapi/bathyal.json`.
 
 ## Packages
 

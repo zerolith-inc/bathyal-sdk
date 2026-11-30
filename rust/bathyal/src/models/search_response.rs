@@ -11,20 +11,31 @@
 use crate::models;
 use serde::{Deserialize, Serialize};
 
-/// SearchResponse : Paginated search results returned by `POST /v1/search`.
+/// SearchResponse : Search results and execution plan returned by `POST /v1/search`.
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SearchResponse {
-    /// Opaque pagination cursor for fetching the next page, or `null` when no more results remain.
+    /// Opaque pagination cursor for fetching the next page in keyword mode, or `null` in hybrid/objective mode or when no more results remain.
     #[serde(rename = "cursor", deserialize_with = "Option::deserialize")]
     pub cursor: Option<String>,
+    /// Summary of the resolved retrieval mode, executed queries, identifiers, and reranking status.
+    #[serde(rename = "plan")]
+    pub plan: models::SearchPlan,
     /// Ranked search result items for the current page.
     #[serde(rename = "results")]
     pub results: Vec<models::SearchResult>,
 }
 
 impl SearchResponse {
-    /// Paginated search results returned by `POST /v1/search`.
-    pub fn new(cursor: Option<String>, results: Vec<models::SearchResult>) -> SearchResponse {
-        SearchResponse { cursor, results }
+    /// Search results and execution plan returned by `POST /v1/search`.
+    pub fn new(
+        cursor: Option<String>,
+        plan: models::SearchPlan,
+        results: Vec<models::SearchResult>,
+    ) -> SearchResponse {
+        SearchResponse {
+            cursor,
+            plan,
+            results,
+        }
     }
 }

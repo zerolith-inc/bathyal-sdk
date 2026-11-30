@@ -20,9 +20,12 @@ pub struct SearchRequest {
     /// RFC 3339 point-in-time snapshot; evaluates the latest version at or before this time and excludes pages deleted on or before it.
     #[serde(rename = "as_of", skip_serializing_if = "Option::is_none")]
     pub as_of: Option<String>,
-    /// Opaque pagination cursor returned by a previous search response.
+    /// Opaque pagination cursor returned by a previous keyword search response; not supported with `objective` or explicit `mode: \"hybrid\"`.
     #[serde(rename = "cursor", skip_serializing_if = "Option::is_none")]
     pub cursor: Option<String>,
+    /// Presence enables plain Markdown excerpts per result (enabled by default with a 1200-character budget when `objective` is used).
+    #[serde(rename = "excerpts", skip_serializing_if = "Option::is_none")]
+    pub excerpts: Option<models::ExcerptsConfig>,
     /// Filter results to sites classified as any of these kinds.
     #[serde(rename = "kind", skip_serializing_if = "Option::is_none")]
     pub kind: Option<Vec<models::SiteKind>>,
@@ -32,12 +35,18 @@ pub struct SearchRequest {
     /// Maximum number of results to return per page (1–100, default 20).
     #[serde(rename = "limit", skip_serializing_if = "Option::is_none")]
     pub limit: Option<i64>,
+    /// Retrieval mode (`auto`, `keyword`, or `hybrid`; default `auto`).
+    #[serde(rename = "mode", skip_serializing_if = "Option::is_none")]
+    pub mode: Option<models::SearchMode>,
     /// Filter results to sources on any of these networks (`onion`, `telegram`).
     #[serde(rename = "network", skip_serializing_if = "Option::is_none")]
     pub network: Option<Vec<models::Network>>,
-    /// Search query text, phrase, or exact identifier (such as an `.onion` host, wallet address, PGP fingerprint, email, or `@channel`).
-    #[serde(rename = "query")]
-    pub query: String,
+    /// Natural-language research goal (1–2000 characters) decomposed into search queries and identifiers with excerpts enabled by default. Provide exactly one of `query` or `objective`.
+    #[serde(rename = "objective", skip_serializing_if = "Option::is_none")]
+    pub objective: Option<String>,
+    /// Search query text, phrase, or exact identifier (1–2000 characters, such as an `.onion` host, wallet address, PGP fingerprint, email, or `@channel`). Provide exactly one of `query` or `objective`.
+    #[serde(rename = "query", skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
     /// RFC 3339 inclusive lower bound on version event timestamp.
     #[serde(rename = "since", skip_serializing_if = "Option::is_none")]
     pub since: Option<String>,
@@ -51,16 +60,19 @@ pub struct SearchRequest {
 
 impl SearchRequest {
     /// Request payload for `POST /v1/search`.
-    pub fn new(query: String) -> SearchRequest {
+    pub fn new() -> SearchRequest {
         SearchRequest {
             alive: None,
             as_of: None,
             cursor: None,
+            excerpts: None,
             kind: None,
             lang: None,
             limit: None,
+            mode: None,
             network: None,
-            query,
+            objective: None,
+            query: None,
             since: None,
             site_id: None,
             until: None,

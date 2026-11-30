@@ -12,6 +12,9 @@ from pydantic import BaseModel, ValidationError
 
 from ._generated.models import (
     CreateMonitorResponse,
+    ExcerptsConfig,
+    ExtractResponse,
+    ExtractType,
     FetchResult,
     Hit,
     HitDeliveryStatus,
@@ -22,6 +25,7 @@ from ._generated.models import (
     MutableMonitorStatus,
     Network,
     RotateSecretResponse,
+    SearchMode,
     SearchResponse,
     SearchResult,
     SiteKind,
@@ -37,6 +41,7 @@ from ._retry import (
     backoff_delay_seconds,
     build_create_monitor_body,
     build_default_headers,
+    build_extract_body,
     build_fetch_body,
     build_hits_query,
     build_search_body,
@@ -218,7 +223,7 @@ class Bathyal:
             if attempt < self._max_retries and should_retry_status(
                 response.status_code, idempotent=idempotent
             ):
-                time.sleep(retry_delay_seconds(attempt, err))
+                time.sleep(retry_delay_seconds(attempt, err, response))
                 continue
             raise err
 
@@ -226,8 +231,11 @@ class Bathyal:
 
     def search(
         self,
-        query: str,
+        query: str | None = None,
         *,
+        objective: str | None = None,
+        mode: SearchMode | str | None = None,
+        excerpts: ExcerptsConfig | dict[str, Any] | None = None,
         alive: bool | None = None,
         as_of: datetime | str | None = None,
         cursor: str | None = None,
@@ -241,6 +249,9 @@ class Bathyal:
     ) -> SearchResponse:
         body = build_search_body(
             query,
+            objective=objective,
+            mode=mode,
+            excerpts=excerpts,
             alive=alive,
             as_of=as_of,
             cursor=cursor,
@@ -264,6 +275,23 @@ class Bathyal:
         body = build_fetch_body(url, as_of=as_of)
         response = self._request("POST", "/v1/fetch", idempotent=True, json=body)
         return _parse_json_model(response, FetchResult)
+
+    def extract(
+        self,
+        *,
+        url: str | None = None,
+        version_id: int | None = None,
+        as_of: datetime | str | None = None,
+        types: Sequence[ExtractType | str] | None = None,
+    ) -> ExtractResponse:
+        body = build_extract_body(
+            url=url,
+            version_id=version_id,
+            as_of=as_of,
+            types=types,
+        )
+        response = self._request("POST", "/v1/extract", idempotent=True, json=body)
+        return _parse_json_model(response, ExtractResponse)
 
     def get_version(self, version_id: int) -> VersionDetail:
         response = self._request(
@@ -387,9 +415,12 @@ class Bathyal:
 
     def search_iter(
         self,
-        query: str,
+        query: str | None = None,
         *,
         max_items: int,
+        objective: str | None = None,
+        mode: SearchMode | str | None = None,
+        excerpts: ExcerptsConfig | dict[str, Any] | None = None,
         alive: bool | None = None,
         as_of: datetime | str | None = None,
         cursor: str | None = None,
@@ -406,6 +437,9 @@ class Bathyal:
         ) -> tuple[Sequence[SearchResult], str | None]:
             page = self.search(
                 query,
+                objective=objective,
+                mode=mode,
+                excerpts=excerpts,
                 alive=alive,
                 as_of=as_of,
                 cursor=next_cursor,
@@ -549,7 +583,7 @@ class AsyncBathyal:
             if attempt < self._max_retries and should_retry_status(
                 response.status_code, idempotent=idempotent
             ):
-                await asyncio.sleep(retry_delay_seconds(attempt, err))
+                await asyncio.sleep(retry_delay_seconds(attempt, err, response))
                 continue
             raise err
 
@@ -557,8 +591,11 @@ class AsyncBathyal:
 
     async def search(
         self,
-        query: str,
+        query: str | None = None,
         *,
+        objective: str | None = None,
+        mode: SearchMode | str | None = None,
+        excerpts: ExcerptsConfig | dict[str, Any] | None = None,
         alive: bool | None = None,
         as_of: datetime | str | None = None,
         cursor: str | None = None,
@@ -572,6 +609,9 @@ class AsyncBathyal:
     ) -> SearchResponse:
         body = build_search_body(
             query,
+            objective=objective,
+            mode=mode,
+            excerpts=excerpts,
             alive=alive,
             as_of=as_of,
             cursor=cursor,
@@ -595,6 +635,23 @@ class AsyncBathyal:
         body = build_fetch_body(url, as_of=as_of)
         response = await self._request("POST", "/v1/fetch", idempotent=True, json=body)
         return _parse_json_model(response, FetchResult)
+
+    async def extract(
+        self,
+        *,
+        url: str | None = None,
+        version_id: int | None = None,
+        as_of: datetime | str | None = None,
+        types: Sequence[ExtractType | str] | None = None,
+    ) -> ExtractResponse:
+        body = build_extract_body(
+            url=url,
+            version_id=version_id,
+            as_of=as_of,
+            types=types,
+        )
+        response = await self._request("POST", "/v1/extract", idempotent=True, json=body)
+        return _parse_json_model(response, ExtractResponse)
 
     async def get_version(self, version_id: int) -> VersionDetail:
         response = await self._request(
@@ -718,9 +775,12 @@ class AsyncBathyal:
 
     async def search_iter(
         self,
-        query: str,
+        query: str | None = None,
         *,
         max_items: int,
+        objective: str | None = None,
+        mode: SearchMode | str | None = None,
+        excerpts: ExcerptsConfig | dict[str, Any] | None = None,
         alive: bool | None = None,
         as_of: datetime | str | None = None,
         cursor: str | None = None,
@@ -737,6 +797,9 @@ class AsyncBathyal:
         ) -> tuple[Sequence[SearchResult], str | None]:
             page = await self.search(
                 query,
+                objective=objective,
+                mode=mode,
+                excerpts=excerpts,
                 alive=alive,
                 as_of=as_of,
                 cursor=next_cursor,

@@ -12,6 +12,163 @@
     }
   ],
   "paths": {
+    "/v1/extract": {
+      "post": {
+        "tags": [
+          "extract"
+        ],
+        "summary": "Extract structured intelligence from a page or post",
+        "description": "Extracts structured victims, listings, posts, deterministic identifiers, IOCs, and credential-exposure counts from an archived version, archived Telegram post, point-in-time URL snapshot, or live v3 `.onion` page. Supply exactly one of `url` or `version_id`; `as_of` is valid only with `url`. Completed model extractions for archived versions are cached.",
+        "operationId": "extract",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtractRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Structured extraction output",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtractResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request parameters or URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Insufficient balance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API key lacks required scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Archived version not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Upstream response exceeds 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported upstream content type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Archive or cache operation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Upstream fetch failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Extraction model unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Extraction timed out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
     "/v1/fetch": {
       "post": {
         "tags": [
@@ -1091,7 +1248,7 @@
           "search"
         ],
         "summary": "Search indexed pages and posts",
-        "description": "Searches indexed Tor v3 onion pages and Telegram posts by full-text query, phrase, or exact identifier with optional time, language, site kind, network, and liveness filters.",
+        "description": "Searches indexed Tor v3 onion pages and Telegram posts using a keyword/identifier `query` or natural-language `objective` with optional hybrid semantic retrieval (`mode`), cross-lingual query expansion, neural reranking, redacted Markdown `excerpts`, and time, language, site kind, network, and liveness filters.",
         "operationId": "search",
         "requestBody": {
           "content": {
@@ -1105,7 +1262,7 @@
         },
         "responses": {
           "200": {
-            "description": "Search results",
+            "description": "Search results and execution plan",
             "content": {
               "application/json": {
                 "schema": {
@@ -1166,6 +1323,16 @@
           },
           "500": {
             "description": "Search failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Semantic search is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -1350,6 +1517,25 @@
         ],
         "description": "Response returned when creating a monitor, including the one-time webhook signing secret if a webhook URL was provided."
       },
+      "CredentialExposure": {
+        "type": "object",
+        "description": "Summary of credential combo list exposure detected on the page.",
+        "required": [
+          "detected",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "Number of credential combo lines detected on the page.",
+            "minimum": 0
+          },
+          "detected": {
+            "type": "boolean",
+            "description": "Whether credential combo lines were detected at or above the exposure threshold."
+          }
+        }
+      },
       "ErrorResponse": {
         "type": "object",
         "description": "Standard JSON error envelope returned for 4xx and 5xx responses.",
@@ -1360,6 +1546,223 @@
           "error": {
             "type": "string",
             "description": "Human-readable error message explaining why the request failed."
+          }
+        }
+      },
+      "ExcerptsConfig": {
+        "type": "object",
+        "description": "Configuration for returning plain Markdown excerpts per search result.",
+        "properties": {
+          "max_chars_per_result": {
+            "type": "integer",
+            "description": "Maximum total characters of Markdown excerpts returned per result (200–6000, default 1200).",
+            "maximum": 6000,
+            "minimum": 200
+          }
+        }
+      },
+      "ExtractMethod": {
+        "type": "string",
+        "description": "Extraction stage that produced a structured record.",
+        "enum": [
+          "rules",
+          "model",
+          "llm"
+        ]
+      },
+      "ExtractRequest": {
+        "type": "object",
+        "description": "Request payload for `POST /v1/extract`.",
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 point-in-time snapshot timestamp for `url` lookups; invalid when combined with `version_id`."
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExtractType"
+            },
+            "description": "Structured record types to extract (`victims`, `listings`, `posts`). When omitted, defaults follow site kind and Telegram sources always include `posts`."
+          },
+          "url": {
+            "type": "string",
+            "description": "Target v3 `.onion` URL or archived Telegram post URL. Provide exactly one of `url` or `version_id`."
+          },
+          "version_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Archived version ID to extract from. Provide exactly one of `url` or `version_id`."
+          }
+        }
+      },
+      "ExtractResponse": {
+        "type": "object",
+        "description": "Structured intelligence extracted from an archived or live page or Telegram post.",
+        "required": [
+          "version_id",
+          "url",
+          "network",
+          "source",
+          "site_id",
+          "kind",
+          "title",
+          "lang",
+          "event_at",
+          "deleted_at",
+          "victims",
+          "listings",
+          "posts",
+          "identifiers",
+          "indicators",
+          "credential_exposure",
+          "extraction"
+        ],
+        "properties": {
+          "credential_exposure": {
+            "$ref": "#/components/schemas/CredentialExposure",
+            "description": "Summary of credential combo list exposure detected on the page."
+          },
+          "deleted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "RFC 3339 timestamp when the URL or post was observed deleted, or `null` if not deleted."
+          },
+          "event_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 event timestamp (publication or observation time, or live fetch timestamp)."
+          },
+          "extraction": {
+            "$ref": "#/components/schemas/ExtractionMeta",
+            "description": "Metadata describing which extraction stages ran and whether output is complete or truncated."
+          },
+          "identifiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Identifier"
+            },
+            "description": "Deterministic identifiers found on the redacted page."
+          },
+          "indicators": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Indicator"
+            },
+            "description": "Technical indicators of compromise (`ipv4`, `cve`, `md5`, `sha1`, `sha256`) found on the redacted page."
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SiteKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Classification of the source site, or `null` if unclassified or live-fetched."
+          },
+          "lang": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Detected ISO 639-1 language code of the version, or `null` if unknown."
+          },
+          "listings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Listing"
+            },
+            "description": "Extracted marketplace listing records."
+          },
+          "network": {
+            "$ref": "#/components/schemas/Network",
+            "description": "Network where the source lives (`onion` or `telegram`)."
+          },
+          "posts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Post"
+            },
+            "description": "Extracted forum or Telegram post records."
+          },
+          "site_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Numeric site ID grouping mirrors of the same site, or `null` when unavailable."
+          },
+          "source": {
+            "type": "string",
+            "description": "Source identifier (v3 `.onion` host or Telegram channel/group name)."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Page or post title, or `null` when unavailable."
+          },
+          "url": {
+            "type": "string",
+            "description": "Canonical URL of the extracted page or Telegram post."
+          },
+          "version_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Archived version ID, or `null` for live onion fetches."
+          },
+          "victims": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Victim"
+            },
+            "description": "Extracted ransomware or breach victim records."
+          }
+        }
+      },
+      "ExtractType": {
+        "type": "string",
+        "description": "Structured record type to extract from a page or post.",
+        "enum": [
+          "victims",
+          "listings",
+          "posts"
+        ]
+      },
+      "ExtractionMeta": {
+        "type": "object",
+        "description": "Metadata describing which extraction stages ran and whether output is complete or truncated.",
+        "required": [
+          "types",
+          "complete",
+          "truncated"
+        ],
+        "properties": {
+          "complete": {
+            "type": "boolean",
+            "description": "Whether all requested extraction stages completed without fallback failure."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether chunked content was truncated at the 24-chunk model limit."
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExtractType"
+            },
+            "description": "Structured extraction types executed for this response."
           }
         }
       },
@@ -1657,6 +2060,111 @@
           }
         }
       },
+      "Identifier": {
+        "type": "object",
+        "description": "Deterministic identifier found on the redacted page.",
+        "required": [
+          "kind",
+          "value"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "Identifier kind (such as `onion`, `btc`, `xmr`, `eth`, `pgp`, `telegram`, `telegram_invite`, `email`, or `domain`)."
+          },
+          "value": {
+            "type": "string",
+            "description": "Normalized identifier value."
+          }
+        }
+      },
+      "Indicator": {
+        "type": "object",
+        "description": "Technical indicator of compromise (IOC) found on the redacted page.",
+        "required": [
+          "kind",
+          "value"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/IndicatorKind",
+            "description": "Technical indicator kind (`ipv4`, `cve`, `md5`, `sha1`, or `sha256`)."
+          },
+          "value": {
+            "type": "string",
+            "description": "Normalized indicator value."
+          }
+        }
+      },
+      "IndicatorKind": {
+        "type": "string",
+        "description": "Kind of technical indicator of compromise (IOC).",
+        "enum": [
+          "ipv4",
+          "cve",
+          "md5",
+          "sha1",
+          "sha256"
+        ]
+      },
+      "Listing": {
+        "type": "object",
+        "description": "Extracted marketplace listing record.",
+        "required": [
+          "title",
+          "price",
+          "vendor",
+          "category",
+          "ships_from",
+          "description",
+          "method"
+        ],
+        "properties": {
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Marketplace category, or `null`."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short verbatim listing description, or `null`."
+          },
+          "method": {
+            "$ref": "#/components/schemas/ExtractMethod",
+            "description": "Extraction method that produced this record (`rules`, `model`, or `llm`)."
+          },
+          "price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Listed price text (including currency if stated), or `null`."
+          },
+          "ships_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stated shipping origin, or `null`."
+          },
+          "title": {
+            "type": "string",
+            "description": "Listing title or product name."
+          },
+          "vendor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Vendor or seller handle, or `null`."
+          }
+        }
+      },
       "Monitor": {
         "type": "object",
         "description": "Configured monitor and its match and delivery statistics.",
@@ -1865,6 +2373,75 @@
           "telegram"
         ]
       },
+      "PlannedIdentifier": {
+        "type": "object",
+        "description": "Normalized identifier executed in the exact-identifier search leg.",
+        "required": [
+          "kind",
+          "value"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "Identifier category (for example, `onion`, `btc`, `xmr`, `eth`, `pgp`, `telegram`, `telegram_invite`, `email`, or `domain`)."
+          },
+          "value": {
+            "type": "string",
+            "description": "Normalized identifier value."
+          }
+        }
+      },
+      "Post": {
+        "type": "object",
+        "description": "Extracted forum or Telegram post record.",
+        "required": [
+          "author",
+          "title",
+          "date",
+          "posted_at",
+          "text",
+          "method"
+        ],
+        "properties": {
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Post author or handle if present, or `null`."
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Raw date string extracted from non-Telegram posts, or `null`."
+          },
+          "method": {
+            "$ref": "#/components/schemas/ExtractMethod",
+            "description": "Extraction method that produced this record (`rules`, `model`, or `llm`)."
+          },
+          "posted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "RFC 3339 publication timestamp set only for Telegram posts, or `null`."
+          },
+          "text": {
+            "type": "string",
+            "description": "Redacted post text content."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Post or thread title if present, or `null`."
+          }
+        }
+      },
       "RotateSecretResponse": {
         "type": "object",
         "description": "Response returned after rotating a monitor's webhook signing secret.",
@@ -1878,12 +2455,52 @@
           }
         }
       },
+      "SearchMode": {
+        "type": "string",
+        "description": "Search retrieval mode controlling keyword vs. hybrid semantic retrieval.",
+        "enum": [
+          "auto",
+          "keyword",
+          "hybrid"
+        ]
+      },
+      "SearchPlan": {
+        "type": "object",
+        "description": "Execution plan describing how `POST /v1/search` resolved and ran the request.",
+        "required": [
+          "mode",
+          "queries",
+          "identifiers",
+          "reranked"
+        ],
+        "properties": {
+          "identifiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlannedIdentifier"
+            },
+            "description": "Normalized identifiers matched via the exact-identifier index."
+          },
+          "mode": {
+            "$ref": "#/components/schemas/SearchMode",
+            "description": "Resolved retrieval mode actually executed (`keyword` or `hybrid`)."
+          },
+          "queries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Query strings executed against the search index, including translations or planned queries."
+          },
+          "reranked": {
+            "type": "boolean",
+            "description": "Whether the returned results were reordered by the neural reranker."
+          }
+        }
+      },
       "SearchRequest": {
         "type": "object",
         "description": "Request payload for `POST /v1/search`.",
-        "required": [
-          "query"
-        ],
         "properties": {
           "alive": {
             "type": "boolean",
@@ -1896,7 +2513,11 @@
           },
           "cursor": {
             "type": "string",
-            "description": "Opaque pagination cursor returned by a previous search response."
+            "description": "Opaque pagination cursor returned by a previous keyword search response; not supported with `objective` or explicit `mode: \"hybrid\"`."
+          },
+          "excerpts": {
+            "$ref": "#/components/schemas/ExcerptsConfig",
+            "description": "Presence enables plain Markdown excerpts per result (enabled by default with a 1200-character budget when `objective` is used)."
           },
           "kind": {
             "type": "array",
@@ -1919,6 +2540,10 @@
             "maximum": 100,
             "minimum": 1
           },
+          "mode": {
+            "$ref": "#/components/schemas/SearchMode",
+            "description": "Retrieval mode (`auto`, `keyword`, or `hybrid`; default `auto`)."
+          },
           "network": {
             "type": "array",
             "items": {
@@ -1926,9 +2551,17 @@
             },
             "description": "Filter results to sources on any of these networks (`onion`, `telegram`)."
           },
+          "objective": {
+            "type": "string",
+            "description": "Natural-language research goal (1–2000 characters) decomposed into search queries and identifiers with excerpts enabled by default. Provide exactly one of `query` or `objective`.",
+            "maxLength": 2000,
+            "minLength": 1
+          },
           "query": {
             "type": "string",
-            "description": "Search query text, phrase, or exact identifier (such as an `.onion` host, wallet address, PGP fingerprint, email, or `@channel`)."
+            "description": "Search query text, phrase, or exact identifier (1–2000 characters, such as an `.onion` host, wallet address, PGP fingerprint, email, or `@channel`). Provide exactly one of `query` or `objective`.",
+            "maxLength": 2000,
+            "minLength": 1
           },
           "since": {
             "type": "string",
@@ -1949,10 +2582,11 @@
       },
       "SearchResponse": {
         "type": "object",
-        "description": "Paginated search results returned by `POST /v1/search`.",
+        "description": "Search results and execution plan returned by `POST /v1/search`.",
         "required": [
           "results",
-          "cursor"
+          "cursor",
+          "plan"
         ],
         "properties": {
           "cursor": {
@@ -1960,7 +2594,11 @@
               "string",
               "null"
             ],
-            "description": "Opaque pagination cursor for fetching the next page, or `null` when no more results remain."
+            "description": "Opaque pagination cursor for fetching the next page in keyword mode, or `null` in hybrid/objective mode or when no more results remain."
+          },
+          "plan": {
+            "$ref": "#/components/schemas/SearchPlan",
+            "description": "Summary of the resolved retrieval mode, executed queries, identifiers, and reranking status."
           },
           "results": {
             "type": "array",
@@ -1984,6 +2622,7 @@
           "version_id",
           "title",
           "snippet",
+          "excerpts",
           "first_seen",
           "last_seen",
           "published_at",
@@ -2004,6 +2643,13 @@
             ],
             "format": "date-time",
             "description": "RFC 3339 timestamp when the URL or post was observed deleted, or `null` if not deleted."
+          },
+          "excerpts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Plain Markdown excerpts from the result's best-matching chunks in document order with credential combos redacted; empty when excerpts are not requested."
           },
           "first_seen": {
             "type": "string",
@@ -2053,7 +2699,7 @@
           "score": {
             "type": "number",
             "format": "double",
-            "description": "BM25 relevance score for the match (`0.0` for exact identifier hits without BM25 text match)."
+            "description": "Relevance score for the match (BM25 score in keyword mode, RRF score in hybrid mode, or reranker relevance score when reranked)."
           },
           "site_id": {
             "type": "integer",
@@ -2371,6 +3017,80 @@
           }
         }
       },
+      "Victim": {
+        "type": "object",
+        "description": "Extracted ransomware or breach victim record.",
+        "required": [
+          "name",
+          "domain",
+          "country",
+          "industry",
+          "data_size",
+          "published",
+          "deadline",
+          "description",
+          "method"
+        ],
+        "properties": {
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Victim country if stated on the page, or `null`."
+          },
+          "data_size": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Reported stolen data volume (for example, `420 GB`), or `null`."
+          },
+          "deadline": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stated ransom or publication deadline text, or `null`."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short verbatim description of the victim or breach, or `null`."
+          },
+          "domain": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Victim domain or website if stated on the page, or `null`."
+          },
+          "industry": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Victim industry or sector if stated on the page, or `null`."
+          },
+          "method": {
+            "$ref": "#/components/schemas/ExtractMethod",
+            "description": "Extraction method that produced this record (`rules`, `model`, or `llm`)."
+          },
+          "name": {
+            "type": "string",
+            "description": "Victim organization or individual name."
+          },
+          "published": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stated leak publication status or date text, or `null`."
+          }
+        }
+      },
       "WebhookHit": {
         "type": "object",
         "description": "Signed JSON payload delivered via `POST` to a monitor's configured webhook URL when a hit occurs.",
@@ -2527,6 +3247,10 @@
     {
       "name": "fetch",
       "description": "Fetch a live v3 onion page over Tor or read a point-in-time archived snapshot."
+    },
+    {
+      "name": "extract",
+      "description": "Extract structured victims, listings, posts, identifiers, IOCs, and credential exposure signals from archived or live pages."
     },
     {
       "name": "monitors",
