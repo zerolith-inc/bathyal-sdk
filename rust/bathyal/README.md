@@ -12,7 +12,7 @@ cargo add bathyal
 
 ```rust,no_run
 use bathyal::models::{FetchRequest, SearchRequest};
-use bathyal::{parse_webhook_hit, Bathyal};
+use bathyal::Bathyal;
 
 #[tokio::main]
 async fn main() -> Result<(), bathyal::BathyalError> {
@@ -37,10 +37,24 @@ async fn main() -> Result<(), bathyal::BathyalError> {
         println!("{markdown}");
     }
 
-    // Verify and parse signed webhook deliveries
-    let _hit = parse_webhook_hit(raw_body, signature_header, monitor_secret)?;
     Ok(())
 }
 ```
 
-See the [repository README](../../README.md) for code generation and development commands.
+## Verifying Webhooks
+
+```rust,no_run
+use bathyal::{parse_webhook_hit, BathyalError};
+
+fn handle_webhook(
+    raw_body: &[u8],
+    signature_header: &str,
+    monitor_secret: &str,
+) -> Result<(), BathyalError> {
+    let hit = parse_webhook_hit(raw_body, signature_header, monitor_secret)?;
+    println!("Monitor {} hit {}", hit.monitor_id, hit.url);
+    Ok(())
+}
+```
+
+See the [repository README](https://github.com/zerolith-inc/bathyal-sdk/blob/main/README.md) for code generation and development commands.

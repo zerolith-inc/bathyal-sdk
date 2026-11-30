@@ -28,4 +28,4 @@ bathyal monitors list
 bathyal monitors hits
 ```
 
-See the [repository README](../../README.md) for development and release details.
+See the [repository README](https://github.com/zerolith-inc/bathyal-sdk/blob/main/README.md) for development and release details.
