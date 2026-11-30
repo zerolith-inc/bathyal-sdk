@@ -23,7 +23,9 @@ def _operation_ids() -> list[str]:
 
 
 def test_spec_has_operations() -> None:
-    assert len(_operation_ids()) >= 12
+    ops = _operation_ids()
+    assert len(ops) >= 13
+    assert "extract" in ops
 
 
 @pytest.mark.parametrize("operation_id", _operation_ids())

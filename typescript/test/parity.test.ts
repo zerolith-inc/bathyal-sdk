@@ -33,7 +33,8 @@ describe("OpenAPI operation parity", () => {
   }
 
   it("extracts operations from openapi/bathyal.json", () => {
-    expect(operationIds.length).toBeGreaterThanOrEqual(12);
+    expect(operationIds.length).toBeGreaterThanOrEqual(13);
+    expect(operationIds).toContain("extract");
   });
 
   for (const operationId of operationIds) {

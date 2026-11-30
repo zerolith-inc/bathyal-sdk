@@ -7,12 +7,16 @@ from typing import Any
 
 from ._generated.models import (
     CreateMonitorRequest,
+    ExcerptsConfig,
+    ExtractRequest,
+    ExtractType,
     FetchRequest,
     HitDeliveryStatus,
     MonitorFilters,
     MonitorKind,
     MutableMonitorStatus,
     Network,
+    SearchMode,
     SearchRequest,
     SiteKind,
     UpdateMonitorRequest,
@@ -75,8 +79,11 @@ def retry_delay_seconds(attempt: int, error: BathyalError | None = None) -> floa
 
 
 def build_search_body(
-    query: str,
+    query: str | None = None,
     *,
+    objective: str | None = None,
+    mode: SearchMode | str | None = None,
+    excerpts: ExcerptsConfig | dict[str, Any] | bool | None = None,
     alive: bool | None = None,
     as_of: datetime | str | None = None,
     cursor: str | None = None,
@@ -88,9 +95,20 @@ def build_search_body(
     site_id: int | None = None,
     until: datetime | str | None = None,
 ) -> dict[str, Any]:
+    excerpts_value: ExcerptsConfig | dict[str, Any] | None
+    if excerpts is True:
+        excerpts_value = ExcerptsConfig()
+    elif excerpts is False or excerpts is None:
+        excerpts_value = None
+    else:
+        excerpts_value = excerpts
+
     req = SearchRequest.model_validate(
         {
             "query": query,
+            "objective": objective,
+            "mode": mode,
+            "excerpts": excerpts_value,
             "alive": alive,
             "as_of": as_of,
             "cursor": cursor,
@@ -112,6 +130,24 @@ def build_fetch_body(
     as_of: datetime | str | None = None,
 ) -> dict[str, Any]:
     req = FetchRequest.model_validate({"url": url, "as_of": as_of})
+    return req.model_dump(mode="json", exclude_none=True)
+
+
+def build_extract_body(
+    *,
+    url: str | None = None,
+    version_id: int | None = None,
+    as_of: datetime | str | None = None,
+    types: Sequence[ExtractType | str] | None = None,
+) -> dict[str, Any]:
+    req = ExtractRequest.model_validate(
+        {
+            "url": url,
+            "version_id": version_id,
+            "as_of": as_of,
+            "types": list(types) if types is not None else None,
+        }
+    )
     return req.model_dump(mode="json", exclude_none=True)
 
 

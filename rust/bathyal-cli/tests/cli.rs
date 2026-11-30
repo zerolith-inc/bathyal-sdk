@@ -217,7 +217,7 @@ fn sample_monitor(status: &str) -> Value {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cli_search_fetch_versions_and_api_commands() {
     let config_dir = temp_dir("core");
-    let raw_search_json = r#"{"results":[{"site_id":42,"network":"onion","source":"ex.onion","mirrors":0,"alive":true,"url":"http://ex.onion/1","version_id":101,"title":"Leak","snippet":"<b>acme</b>","first_seen":"2026-04-01T00:00:00Z","last_seen":"2026-04-01T00:00:00Z","published_at":null,"deleted_at":null,"lang":"en","kind":"leak_site","score":2.5}],"cursor":"next1"}"#;
+    let raw_search_json = r#"{"results":[{"site_id":42,"network":"onion","source":"ex.onion","mirrors":0,"alive":true,"url":"http://ex.onion/1","version_id":101,"title":"Leak","snippet":"<b>acme</b>","excerpts":[],"first_seen":"2026-04-01T00:00:00Z","last_seen":"2026-04-01T00:00:00Z","published_at":null,"deleted_at":null,"lang":"en","kind":"leak_site","score":2.5}],"cursor":"next1","plan":{"mode":"keyword","queries":["acme"],"identifiers":[],"reranked":false}}"#;
     let raw_version_json = r##"{"version_id":101,"url":"http://ex.onion/1","network":"onion","source":"ex.onion","site_id":42,"kind":"leak_site","lang":"en","mirrors":0,"alive":true,"dead_since":null,"deleted_at":null,"title":"Leak","first_seen":"2026-04-01T00:00:00Z","last_seen":"2026-04-01T00:00:00Z","published_at":null,"event_at":"2026-04-01T00:00:00Z","previous_version_id":null,"identifiers":[],"versions":[],"version_count":1,"markdown":"# Stored"}"##;
     let raw_fetch_json = r##"{"url":"http://ex.onion/1","final_url":"http://ex.onion/1","status":200,"fetched_at":"2026-04-01T00:00:00Z","content_type":"text/html","title":"Leak","markdown":"# Live Page"}"##;
 
@@ -935,6 +935,182 @@ sys.stdout.write(b"".join(chunks).hex())
             hex_out, expected_hex,
             "expected verbatim TTY stdout bytes {{}} (hex {expected_hex}), got hex {hex_out}"
         );
+    }
+
+    let _ = std::fs::remove_dir_all(&config_dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cli_extract_and_semantic_search_commands_and_validation() {
+    let config_dir = temp_dir("extract-and-semantic");
+    let raw_extract_json = r#"{"version_id":101,"url":"http://ex.onion/1","network":"onion","source":"ex.onion","site_id":42,"kind":"leak_site","title":"Leak","lang":"en","event_at":"2026-04-01T00:00:00Z","deleted_at":null,"victims":[{"name":"Acme Corp","domain":"acme.example","country":"US","industry":"Healthcare","data_size":"420 GB","published":"2026-04-01","deadline":null,"description":"Internal files exposed.","method":"model"}],"listings":[],"posts":[{"author":"operator","title":"Acme update","date":"2026-04-01","posted_at":null,"text":"Sample leak post.","method":"rules"}],"identifiers":[{"kind":"domain","value":"acme.example"}],"indicators":[{"kind":"cve","value":"CVE-2026-0001"}],"credential_exposure":{"detected":false,"count":0},"extraction":{"types":["victims","posts"],"complete":true,"truncated":false}}"#;
+    let raw_semantic_search_json = r#"{"results":[{"site_id":42,"network":"onion","source":"ex.onion","mirrors":0,"alive":true,"url":"http://ex.onion/1","version_id":101,"title":"Leak","snippet":"<b>acme</b>","excerpts":["Acme Corp healthcare breach posted."],"first_seen":"2026-04-01T00:00:00Z","last_seen":"2026-04-01T00:00:00Z","published_at":null,"deleted_at":null,"lang":"en","kind":"leak_site","score":0.95}],"cursor":null,"plan":{"mode":"hybrid","queries":["healthcare ransomware victims"],"identifiers":[],"reranked":true}}"#;
+
+    let server = MockServer::start(vec![
+        MockReply::text(200, "application/json", raw_extract_json),
+        MockReply::text(200, "application/json", raw_extract_json),
+        MockReply::text(200, "application/json", raw_semantic_search_json),
+        MockReply::text(200, "application/json", raw_semantic_search_json),
+    ])
+    .await;
+
+    let envs = [("BATHYAL_API_KEY", "bth_live_abcdef1234567890")];
+
+    // 1. bathyal extract --version-id 101 --types victims,posts --json prints verbatim JSON
+    let out = run_cli(
+        &[
+            "--base-url",
+            &server.base_url,
+            "extract",
+            "--version-id",
+            "101",
+            "--types",
+            "victims,posts",
+            "--json",
+        ],
+        &envs,
+        None,
+        &config_dir,
+    );
+    assert_eq!(out.code, 0, "stderr: {}", out.stderr);
+    assert_eq!(out.stdout.as_bytes(), raw_extract_json.as_bytes());
+
+    // 2. bathyal extract --url http://ex.onion/1 prints human summary
+    let out = run_cli(
+        &[
+            "--base-url",
+            &server.base_url,
+            "extract",
+            "--url",
+            "http://ex.onion/1",
+            "--as-of",
+            "2026-04-01T00:00:00Z",
+        ],
+        &envs,
+        None,
+        &config_dir,
+    );
+    assert_eq!(out.code, 0, "stderr: {}", out.stderr);
+    assert!(out.stdout.contains("Acme Corp"), "stdout: {}", out.stdout);
+    assert!(
+        out.stdout.contains("CVE-2026-0001"),
+        "stdout: {}",
+        out.stdout
+    );
+
+    // 3. bathyal search --objective "..." --mode hybrid --excerpts --json prints verbatim JSON
+    let out = run_cli(
+        &[
+            "--base-url",
+            &server.base_url,
+            "search",
+            "--objective",
+            "Find healthcare ransomware victims",
+            "--mode",
+            "hybrid",
+            "--excerpts",
+            "--json",
+        ],
+        &envs,
+        None,
+        &config_dir,
+    );
+    assert_eq!(out.code, 0, "stderr: {}", out.stderr);
+    assert_eq!(out.stdout.as_bytes(), raw_semantic_search_json.as_bytes());
+
+    // 4. bathyal search --objective "..." --mode hybrid --excerpts prints excerpts in human mode
+    let out = run_cli(
+        &[
+            "--base-url",
+            &server.base_url,
+            "search",
+            "--objective",
+            "Find healthcare ransomware victims",
+            "--mode",
+            "hybrid",
+            "--excerpts",
+        ],
+        &envs,
+        None,
+        &config_dir,
+    );
+    assert_eq!(out.code, 0, "stderr: {}", out.stderr);
+    assert!(
+        out.stdout.contains("Acme Corp healthcare breach posted."),
+        "stdout: {}",
+        out.stdout
+    );
+
+    let reqs = server.requests();
+    assert_eq!(reqs.len(), 4);
+    assert_eq!(reqs[0].path_and_query, "/v1/extract");
+    assert_eq!(
+        serde_json::from_str::<Value>(&reqs[0].body).unwrap(),
+        json!({"version_id": 101, "types": ["victims", "posts"]})
+    );
+    assert_eq!(reqs[1].path_and_query, "/v1/extract");
+    assert_eq!(
+        serde_json::from_str::<Value>(&reqs[1].body).unwrap(),
+        json!({"url": "http://ex.onion/1", "as_of": "2026-04-01T00:00:00Z"})
+    );
+    assert_eq!(reqs[2].path_and_query, "/v1/search");
+    assert_eq!(
+        serde_json::from_str::<Value>(&reqs[2].body).unwrap(),
+        json!({
+            "objective": "Find healthcare ransomware victims",
+            "mode": "hybrid",
+            "excerpts": {}
+        })
+    );
+
+    // 5. Invalid flag combinations exit with code 2 and structured JSON stderr
+    let invalid_cases: &[&[&str]] = &[
+        &["--json", "search", "acme", "--objective", "both"],
+        &["--json", "search"],
+        &[
+            "--json",
+            "extract",
+            "--version-id",
+            "101",
+            "--url",
+            "http://ex.onion/1",
+        ],
+        &["--json", "extract"],
+        &[
+            "--json",
+            "extract",
+            "--version-id",
+            "101",
+            "--as-of",
+            "2026-04-01T00:00:00Z",
+        ],
+    ];
+    for args in invalid_cases {
+        let out = run_cli(args, &envs, None, &config_dir);
+        assert_eq!(
+            out.code, 2,
+            "expected exit 2 for {args:?}, got {} stdout={} stderr={}",
+            out.code, out.stdout, out.stderr
+        );
+        assert!(
+            out.stdout.is_empty(),
+            "expected empty stdout for {args:?}, got {}",
+            out.stdout
+        );
+        let err_json: Value = serde_json::from_str(out.stderr.trim()).unwrap_or_else(|e| {
+            panic!(
+                "expected structured JSON stderr for {args:?}, got {e}: {}",
+                out.stderr
+            )
+        });
+        assert!(
+            err_json["error"]
+                .as_str()
+                .is_some_and(|s| !s.trim().is_empty()),
+            "expected non-empty error in {err_json}"
+        );
+        assert!(err_json["status"].is_null());
+        assert!(err_json["request_id"].is_null());
     }
 
     let _ = std::fs::remove_dir_all(&config_dir);

@@ -37,6 +37,78 @@ pub struct ListHitsParams {
     pub cursor: Option<String>,
 }
 
+impl models::SearchRequest {
+    /// Builds a keyword or identifier search request.
+    pub fn from_query(query: impl Into<String>) -> Self {
+        Self {
+            query: Some(query.into()),
+            ..Self::new()
+        }
+    }
+
+    /// Builds a natural-language semantic search request.
+    pub fn from_objective(objective: impl Into<String>) -> Self {
+        Self {
+            objective: Some(objective.into()),
+            ..Self::new()
+        }
+    }
+
+    /// Sets the retrieval mode (`auto`, `keyword`, or `hybrid`).
+    pub fn with_mode(mut self, mode: models::SearchMode) -> Self {
+        self.mode = Some(mode);
+        self
+    }
+
+    /// Configures plain Markdown excerpts returned per result.
+    pub fn with_excerpts(mut self, excerpts: models::ExcerptsConfig) -> Self {
+        self.excerpts = Some(excerpts);
+        self
+    }
+
+    /// Enables plain Markdown excerpts with the server's default character budget.
+    pub fn with_default_excerpts(mut self) -> Self {
+        self.excerpts = Some(models::ExcerptsConfig::new());
+        self
+    }
+
+    /// Sets the maximum number of results to return per page.
+    pub fn with_limit(mut self, limit: i64) -> Self {
+        self.limit = Some(limit);
+        self
+    }
+}
+
+impl models::ExtractRequest {
+    /// Builds an extraction request for an archived version ID.
+    pub fn from_version_id(version_id: i64) -> Self {
+        Self {
+            version_id: Some(version_id),
+            ..Self::new()
+        }
+    }
+
+    /// Builds an extraction request for a target URL.
+    pub fn from_url(url: impl Into<String>) -> Self {
+        Self {
+            url: Some(url.into()),
+            ..Self::new()
+        }
+    }
+
+    /// Sets an RFC 3339 point-in-time snapshot timestamp for `url` lookups.
+    pub fn with_as_of(mut self, as_of: impl Into<String>) -> Self {
+        self.as_of = Some(as_of.into());
+        self
+    }
+
+    /// Restricts structured extraction to the specified record types.
+    pub fn with_types(mut self, types: Vec<models::ExtractType>) -> Self {
+        self.types = Some(types);
+        self
+    }
+}
+
 /// Response returned when creating a monitor, including the one-time webhook signing secret
 /// when a webhook URL was provided.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -253,6 +325,24 @@ impl Bathyal {
             .send_json_body(
                 Method::POST,
                 &["v1", "fetch"],
+                &[],
+                Some(request),
+                None,
+                true,
+            )
+            .await?;
+        parse_json_response(raw)
+    }
+
+    /// Extracts structured intelligence from an archived version or live URL (`POST /v1/extract`).
+    pub async fn extract(
+        &self,
+        request: &models::ExtractRequest,
+    ) -> Result<models::ExtractResponse, BathyalError> {
+        let raw = self
+            .send_json_body(
+                Method::POST,
+                &["v1", "extract"],
                 &[],
                 Some(request),
                 None,

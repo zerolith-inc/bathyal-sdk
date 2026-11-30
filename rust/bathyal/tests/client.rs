@@ -4,8 +4,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use bathyal::models::{
-    CreateMonitorRequest, FetchRequest, HitDeliveryStatus, MonitorKind, MutableMonitorStatus,
-    Network, SearchRequest, SiteKind, UpdateMonitorRequest,
+    CreateMonitorRequest, ExcerptsConfig, ExtractRequest, ExtractType, FetchRequest,
+    HitDeliveryStatus, MonitorKind, MutableMonitorStatus, Network, SearchMode, SearchRequest,
+    SiteKind, UpdateMonitorRequest,
 };
 use bathyal::{
     parse_webhook_hit, verify_webhook_signature, Bathyal, BathyalError, ListHitsParams, SDK_VERSION,
@@ -171,6 +172,15 @@ fn recording_sleeper() -> (
     (sleeps, sleeper)
 }
 
+fn sample_search_plan() -> Value {
+    json!({
+        "mode": "keyword",
+        "queries": ["acme"],
+        "identifiers": [],
+        "reranked": false
+    })
+}
+
 fn sample_search_result(version_id: i64) -> Value {
     json!({
         "site_id": 42,
@@ -182,6 +192,7 @@ fn sample_search_result(version_id: i64) -> Value {
         "version_id": version_id,
         "title": format!("Result {version_id}"),
         "snippet": "matched <b>acme</b>",
+        "excerpts": [],
         "first_seen": "2026-04-01T00:00:00Z",
         "last_seen": "2026-04-01T01:00:00Z",
         "published_at": null,
@@ -189,6 +200,53 @@ fn sample_search_result(version_id: i64) -> Value {
         "lang": "en",
         "kind": "leak_site",
         "score": 1.25
+    })
+}
+
+fn sample_extract_response() -> Value {
+    json!({
+        "version_id": 99,
+        "url": "http://example.onion/p",
+        "network": "onion",
+        "source": "example.onion",
+        "site_id": 42,
+        "kind": "leak_site",
+        "title": "Leak",
+        "lang": "en",
+        "event_at": "2026-04-01T00:00:00Z",
+        "deleted_at": null,
+        "victims": [
+            {
+                "name": "Acme Corp",
+                "domain": "acme.example",
+                "country": "US",
+                "industry": "Healthcare",
+                "data_size": "420 GB",
+                "published": "2026-04-01",
+                "deadline": null,
+                "description": "Internal files exposed.",
+                "method": "model"
+            }
+        ],
+        "listings": [],
+        "posts": [
+            {
+                "author": "operator",
+                "title": "Acme update",
+                "date": "2026-04-01",
+                "posted_at": null,
+                "text": "Sample leak post.",
+                "method": "rules"
+            }
+        ],
+        "identifiers": [{"kind": "domain", "value": "acme.example"}],
+        "indicators": [{"kind": "cve", "value": "CVE-2026-0001"}],
+        "credential_exposure": {"detected": false, "count": 0},
+        "extraction": {
+            "types": ["victims", "posts"],
+            "complete": true,
+            "truncated": false
+        }
     })
 }
 
@@ -281,7 +339,10 @@ async fn all_13_operations_headers_and_nullable_monitor_responses() {
         .insert("secret".into(), json!("new_secret_hex"));
 
     let server = MockServer::start(vec![
-        MockReply::json(200, json!({"results": [sample_search_result(10)], "cursor": null})),
+        MockReply::json(
+            200,
+            json!({"results": [sample_search_result(10)], "cursor": null, "plan": sample_search_plan()}),
+        ),
         MockReply::json(
             200,
             json!({
@@ -294,6 +355,7 @@ async fn all_13_operations_headers_and_nullable_monitor_responses() {
                 "markdown": "# Hello"
             }),
         ),
+        MockReply::json(200, sample_extract_response()),
         MockReply::json(
             200,
             json!({
@@ -348,17 +410,24 @@ async fn all_13_operations_headers_and_nullable_monitor_responses() {
         .build()
         .expect("build client");
 
-    let mut search_req = SearchRequest::new("acme".into());
+    let mut search_req = SearchRequest::from_query("acme");
     search_req.network = Some(vec![Network::Onion]);
     search_req.kind = Some(vec![SiteKind::LeakSite]);
     let search_res = client.search(&search_req).await.expect("search");
     assert_eq!(search_res.results.len(), 1);
+    assert_eq!(search_res.plan.mode, SearchMode::Keyword);
 
     let fetch_res = client
         .fetch(&FetchRequest::new("http://example.onion/".into()))
         .await
         .expect("fetch");
     assert_eq!(fetch_res.markdown, "# Hello");
+
+    let extract_req = ExtractRequest::from_version_id(99)
+        .with_types(vec![ExtractType::Victims, ExtractType::Posts]);
+    let extract_res = client.extract(&extract_req).await.expect("extract");
+    assert_eq!(extract_res.victims.len(), 1);
+    assert!(extract_res.extraction.complete);
 
     let version_json = client.get_version(99).await.expect("get_version");
     assert_eq!(version_json.version_id, 99);
@@ -441,7 +510,7 @@ async fn all_13_operations_headers_and_nullable_monitor_responses() {
     assert_eq!(redelivered.version_id, 10);
 
     let reqs = server.requests();
-    assert_eq!(reqs.len(), 13);
+    assert_eq!(reqs.len(), 14);
     let expected_ua = format!("bathyal-rust/{SDK_VERSION}");
     for req in &reqs {
         assert_eq!(
@@ -450,16 +519,73 @@ async fn all_13_operations_headers_and_nullable_monitor_responses() {
         );
         assert_eq!(req.headers.get("user-agent").unwrap(), expected_ua.as_str());
     }
-    assert_eq!(reqs[2].path_and_query, "/v1/versions/99");
-    assert_eq!(reqs[2].headers.get("accept").unwrap(), "application/json");
+    assert_eq!(reqs[2].path_and_query, "/v1/extract");
+    let extract_body: Value = serde_json::from_str(&reqs[2].body).unwrap();
+    assert_eq!(extract_body["version_id"], 99);
+    assert_eq!(extract_body["types"], json!(["victims", "posts"]));
     assert_eq!(reqs[3].path_and_query, "/v1/versions/99");
-    assert_eq!(reqs[3].headers.get("accept").unwrap(), "text/markdown");
-    assert_eq!(reqs[7].method, "DELETE");
+    assert_eq!(reqs[3].headers.get("accept").unwrap(), "application/json");
+    assert_eq!(reqs[4].path_and_query, "/v1/versions/99");
+    assert_eq!(reqs[4].headers.get("accept").unwrap(), "text/markdown");
+    assert_eq!(reqs[8].method, "DELETE");
     assert_eq!(
-        reqs[10].path_and_query,
+        reqs[11].path_and_query,
         "/v1/monitors/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/hits?limit=10&delivery_status=delivered"
     );
-    assert_eq!(reqs[11].path_and_query, "/v1/hits?limit=5");
+    assert_eq!(reqs[12].path_and_query, "/v1/hits?limit=5");
+}
+
+#[tokio::test]
+async fn semantic_search_with_objective_mode_and_excerpts() {
+    let mut item = sample_search_result(101);
+    item.as_object_mut()
+        .unwrap()
+        .insert("excerpts".into(), json!(["Acme Corp healthcare breach."]));
+    let server = MockServer::start(vec![MockReply::json(
+        200,
+        json!({
+            "results": [item],
+            "cursor": null,
+            "plan": {
+                "mode": "hybrid",
+                "queries": ["healthcare ransomware victims"],
+                "identifiers": [],
+                "reranked": true
+            }
+        }),
+    )])
+    .await;
+
+    let client = Bathyal::builder()
+        .api_key("bth_live_test")
+        .base_url(&server.base_url)
+        .build()
+        .unwrap();
+
+    let req = SearchRequest::from_objective("Find healthcare ransomware victims")
+        .with_mode(SearchMode::Hybrid)
+        .with_excerpts(ExcerptsConfig {
+            max_chars_per_result: Some(1500),
+        });
+    let res = client.search(&req).await.expect("semantic search");
+    assert_eq!(res.plan.mode, SearchMode::Hybrid);
+    assert!(res.plan.reranked);
+    assert_eq!(
+        res.results[0].excerpts,
+        vec!["Acme Corp healthcare breach.".to_string()]
+    );
+
+    let reqs = server.requests();
+    assert_eq!(reqs.len(), 1);
+    let body: Value = serde_json::from_str(&reqs[0].body).unwrap();
+    assert_eq!(
+        body,
+        json!({
+            "objective": "Find healthcare ransomware victims",
+            "mode": "hybrid",
+            "excerpts": {"max_chars_per_result": 1500}
+        })
+    );
 }
 
 #[tokio::test]
@@ -620,11 +746,14 @@ async fn retry_policy_strict_rules() {
     assert!(matches!(err, BathyalError::Server { status: 500, .. }));
     assert_eq!(server.requests().len(), 1);
 
-    // 3. 500 and 503 on idempotent search ARE retried with exponential backoff
+    // 3. 500 and 503 on idempotent search and extract ARE retried with exponential backoff
     let server = MockServer::start(vec![
         MockReply::json(500, json!({"error": "transient"})),
         MockReply::json(503, json!({"error": "unavailable"})),
-        MockReply::json(200, json!({"results": [], "cursor": null})),
+        MockReply::json(
+            200,
+            json!({"results": [], "cursor": null, "plan": sample_search_plan()}),
+        ),
     ])
     .await;
     let (sleeps, sleeper) = recording_sleeper();
@@ -636,7 +765,7 @@ async fn retry_policy_strict_rules() {
         .build()
         .unwrap();
     let res = client
-        .search(&SearchRequest::new("acme".into()))
+        .search(&SearchRequest::from_query("acme"))
         .await
         .expect("500/503 on search should retry");
     assert!(res.results.is_empty());
@@ -646,7 +775,32 @@ async fn retry_policy_strict_rules() {
         vec![Duration::from_millis(500), Duration::from_millis(1000)]
     );
 
-    // 4. 502 and 504 are NEVER retried (even on fetch)
+    let server = MockServer::start(vec![
+        MockReply::json(500, json!({"error": "transient"})),
+        MockReply::json(503, json!({"error": "model unavailable"})),
+        MockReply::json(200, sample_extract_response()),
+    ])
+    .await;
+    let (sleeps, sleeper) = recording_sleeper();
+    let client = Bathyal::builder()
+        .api_key("bth_live_test")
+        .base_url(&server.base_url)
+        .max_retries(2)
+        .sleeper(sleeper)
+        .build()
+        .unwrap();
+    let extract_res = client
+        .extract(&ExtractRequest::from_version_id(99))
+        .await
+        .expect("500/503 on extract should retry");
+    assert_eq!(extract_res.version_id, Some(99));
+    assert_eq!(server.requests().len(), 3);
+    assert_eq!(
+        *sleeps.lock().unwrap(),
+        vec![Duration::from_millis(500), Duration::from_millis(1000)]
+    );
+
+    // 4. 502 and 504 are NEVER retried (even on fetch or extract)
     for status in [502u16, 504u16] {
         let server = MockServer::start(vec![
             MockReply::json(status, json!({"error": "onion unreachable"})),
@@ -670,6 +824,30 @@ async fn retry_policy_strict_rules() {
             server.requests().len(),
             1,
             "HTTP {status} must never be retried"
+        );
+
+        let server = MockServer::start(vec![
+            MockReply::json(status, json!({"error": "extract upstream error"})),
+            MockReply::json(200, sample_extract_response()),
+        ])
+        .await;
+        let (_, sleeper) = recording_sleeper();
+        let client = Bathyal::builder()
+            .api_key("bth_live_test")
+            .base_url(&server.base_url)
+            .max_retries(2)
+            .sleeper(sleeper)
+            .build()
+            .unwrap();
+        let err = client
+            .extract(&ExtractRequest::from_url("http://example.onion/"))
+            .await
+            .unwrap_err();
+        assert_eq!(err.status(), Some(status));
+        assert_eq!(
+            server.requests().len(),
+            1,
+            "HTTP {status} on extract must never be retried"
         );
     }
 
@@ -779,14 +957,16 @@ async fn pagination_respects_max_items_and_streams() {
             200,
             json!({
                 "results": [sample_search_result(1), sample_search_result(2)],
-                "cursor": "c1"
+                "cursor": "c1",
+                "plan": sample_search_plan()
             }),
         ),
         MockReply::json(
             200,
             json!({
                 "results": [sample_search_result(3), sample_search_result(4)],
-                "cursor": "c2"
+                "cursor": "c2",
+                "plan": sample_search_plan()
             }),
         ),
     ])
@@ -800,7 +980,7 @@ async fn pagination_respects_max_items_and_streams() {
 
     // max_items = 0 makes zero requests
     let zero_items = client
-        .search_iter(SearchRequest::new("acme".into()), 0)
+        .search_iter(SearchRequest::from_query("acme"), 0)
         .collect_all()
         .await
         .expect("zero max_items");
@@ -808,7 +988,7 @@ async fn pagination_respects_max_items_and_streams() {
     assert!(server.requests().is_empty());
 
     // max_items = 3 with page limit = 2 requests limit=2 then limit=1 and stops at 3 items
-    let mut req = SearchRequest::new("acme".into());
+    let mut req = SearchRequest::from_query("acme");
     req.limit = Some(2);
     let mut stream = client.search_iter(req, 3);
     let mut ids = Vec::new();

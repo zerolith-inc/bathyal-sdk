@@ -20,6 +20,9 @@ pub struct SearchResult {
     /// RFC 3339 timestamp when the URL or post was observed deleted, or `null` if not deleted.
     #[serde(rename = "deleted_at", deserialize_with = "Option::deserialize")]
     pub deleted_at: Option<String>,
+    /// Plain Markdown excerpts from the result's best-matching chunks in document order with credential combos redacted; empty when excerpts are not requested.
+    #[serde(rename = "excerpts")]
+    pub excerpts: Vec<String>,
     /// RFC 3339 timestamp when this version was first seen by the crawler.
     #[serde(rename = "first_seen")]
     pub first_seen: String,
@@ -40,7 +43,7 @@ pub struct SearchResult {
     /// RFC 3339 publication timestamp reported by the source (for example, Telegram post time), or `null`.
     #[serde(rename = "published_at", deserialize_with = "Option::deserialize")]
     pub published_at: Option<String>,
-    /// BM25 relevance score for the match (`0.0` for exact identifier hits without BM25 text match).
+    /// Relevance score for the match (BM25 score in keyword mode, RRF score in hybrid mode, or reranker relevance score when reranked).
     #[serde(rename = "score")]
     pub score: f64,
     /// Numeric site ID grouping mirrors of the same site.
@@ -68,6 +71,7 @@ impl SearchResult {
     pub fn new(
         alive: bool,
         deleted_at: Option<String>,
+        excerpts: Vec<String>,
         first_seen: String,
         kind: Option<models::SiteKind>,
         lang: Option<String>,
@@ -86,6 +90,7 @@ impl SearchResult {
         SearchResult {
             alive,
             deleted_at,
+            excerpts,
             first_seen,
             kind,
             lang,

@@ -11,6 +11,8 @@ import type {
   BathyalOptions,
   CreateMonitorRequest,
   CreateMonitorResponse,
+  ExtractRequest,
+  ExtractResponse,
   FetchRequest,
   FetchResult,
   Hit,
@@ -280,6 +282,17 @@ export class Bathyal {
     return this.execute(
       true,
       (signal) => this.api.POST("/v1/fetch", { body: request, signal }),
+      options?.signal,
+    );
+  }
+
+  async extract(
+    request: ExtractRequest,
+    options?: RequestOptions,
+  ): Promise<ExtractResponse> {
+    return this.execute(
+      true,
+      (signal) => this.api.POST("/v1/extract", { body: request, signal }),
       options?.signal,
     );
   }

@@ -20,3 +20,7 @@ pub use crate::webhook::{parse_webhook_hit, verify_webhook_signature};
 pub use reqwest::Method;
 
 pub const SDK_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+mod readme_doctests {}

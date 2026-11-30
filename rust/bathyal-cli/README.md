@@ -15,10 +15,15 @@ bathyal auth status
 
 # Search indexed onion pages and Telegram posts
 bathyal search "example.com" --limit 20
+bathyal search --objective "Find recent ransomware victims in healthcare" --mode hybrid --excerpts
 bathyal search "example.com" --json
 
 # Fetch a live v3 onion page or archived snapshot
 bathyal fetch "http://example...onion/"
+
+# Extract structured victims, listings, posts, identifiers, and IOCs
+bathyal extract --version-id 101 --types victims,posts
+bathyal extract --url "http://example...onion/" --json
 
 # Read an archived version
 bathyal versions get 101

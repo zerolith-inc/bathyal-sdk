@@ -7,8 +7,9 @@ use std::io::{self, IsTerminal, Read};
 use std::process::ExitCode;
 
 use bathyal::models::{
-    CreateMonitorRequest, FetchRequest, HitDeliveryStatus, MonitorFilters, MonitorKind,
-    MutableMonitorStatus, Network, SearchRequest, SiteKind, UpdateMonitorRequest,
+    CreateMonitorRequest, ExcerptsConfig, ExtractRequest, ExtractType, FetchRequest,
+    HitDeliveryStatus, MonitorFilters, MonitorKind, MutableMonitorStatus, Network, SearchMode,
+    SearchRequest, SiteKind, UpdateMonitorRequest,
 };
 use bathyal::{Bathyal, BathyalError, ListHitsParams, Method};
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -18,9 +19,9 @@ use crate::config::{
     config_path, load_config, mask_api_key, resolve_api_key, resolve_base_url, save_config,
 };
 use crate::output::{
-    print_created_monitor, print_hit, print_hits, print_monitors, print_rotated_secret,
-    print_search_results, print_test_webhook, print_updated_monitor, write_text, write_verbatim,
-    CliError,
+    print_created_monitor, print_extract_response, print_hit, print_hits, print_monitors,
+    print_rotated_secret, print_search_results, print_test_webhook, print_updated_monitor,
+    write_text, write_verbatim, CliError,
 };
 
 #[derive(Debug, Parser)]
@@ -44,6 +45,8 @@ enum Commands {
     Search(SearchArgs),
     /// Fetch a live onion page or archived snapshot
     Fetch(FetchArgs),
+    /// Extract structured intelligence from an archived version or URL
+    Extract(ExtractArgs),
     /// Read archived page or post versions
     Versions {
         #[command(subcommand)]
@@ -166,10 +169,62 @@ impl From<CliHitDeliveryStatus> for HitDeliveryStatus {
     }
 }
 
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum CliSearchMode {
+    #[value(name = "auto")]
+    Auto,
+    #[value(name = "keyword")]
+    Keyword,
+    #[value(name = "hybrid")]
+    Hybrid,
+}
+
+impl From<CliSearchMode> for SearchMode {
+    fn from(value: CliSearchMode) -> Self {
+        match value {
+            CliSearchMode::Auto => Self::Auto,
+            CliSearchMode::Keyword => Self::Keyword,
+            CliSearchMode::Hybrid => Self::Hybrid,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum CliExtractType {
+    #[value(name = "victims")]
+    Victims,
+    #[value(name = "listings")]
+    Listings,
+    #[value(name = "posts")]
+    Posts,
+}
+
+impl From<CliExtractType> for ExtractType {
+    fn from(value: CliExtractType) -> Self {
+        match value {
+            CliExtractType::Victims => Self::Victims,
+            CliExtractType::Listings => Self::Listings,
+            CliExtractType::Posts => Self::Posts,
+        }
+    }
+}
+
 #[derive(Debug, Args)]
 struct SearchArgs {
-    /// Query text, or '-' to read the query from stdin
-    query: String,
+    /// Query text, or '-' to read the query from stdin (mutually exclusive with --objective)
+    query: Option<String>,
+    /// Natural-language research goal, or '-' to read from stdin (mutually exclusive with QUERY)
+    #[arg(long)]
+    objective: Option<String>,
+    /// Retrieval mode (auto, keyword, or hybrid)
+    #[arg(long)]
+    mode: Option<CliSearchMode>,
+    /// Return plain Markdown excerpts per result
+    #[arg(long)]
+    excerpts: bool,
+    /// Maximum total characters of Markdown excerpts per result (200-6000)
+    #[arg(long)]
+    excerpts_max_chars: Option<i32>,
     #[arg(long)]
     since: Option<String>,
     #[arg(long)]
@@ -198,6 +253,22 @@ struct SearchArgs {
 struct FetchArgs {
     /// Target URL, or '-' to read the URL from stdin
     url: String,
+    #[arg(long)]
+    as_of: Option<String>,
+}
+
+#[derive(Debug, Args)]
+struct ExtractArgs {
+    /// Archived version ID to extract from (mutually exclusive with --url)
+    #[arg(long)]
+    version_id: Option<i64>,
+    /// Target URL, or '-' to read the URL from stdin (mutually exclusive with --version-id)
+    #[arg(long)]
+    url: Option<String>,
+    /// Structured record types to extract (victims, listings, posts)
+    #[arg(long, value_delimiter = ',')]
+    types: Vec<CliExtractType>,
+    /// RFC 3339 point-in-time snapshot timestamp (valid only with --url)
     #[arg(long)]
     as_of: Option<String>,
 }
@@ -341,12 +412,18 @@ async fn run(cli: Cli) -> Result<(), CliError> {
     match cli.command {
         Commands::Auth { command } => run_auth(command, cli.base_url.as_deref(), cli.json).await,
         Commands::Search(args) => {
+            let req = build_search_request(args)?;
             let client = build_client(cli.base_url.as_deref())?;
-            run_search(&client, args, cli.json).await
+            run_search(&client, req, cli.json).await
         }
         Commands::Fetch(args) => {
             let client = build_client(cli.base_url.as_deref())?;
             run_fetch(&client, args, cli.json).await
+        }
+        Commands::Extract(args) => {
+            let req = build_extract_request(args)?;
+            let client = build_client(cli.base_url.as_deref())?;
+            run_extract(&client, req, cli.json).await
         }
         Commands::Versions {
             command: VersionsCommand::Get { id },
@@ -398,14 +475,42 @@ fn read_stdin_trimmed(label: &str) -> Result<String, CliError> {
     Ok(trimmed)
 }
 
-async fn run_search(client: &Bathyal, args: SearchArgs, json_mode: bool) -> Result<(), CliError> {
-    let query = if args.query == "-" {
-        read_stdin_trimmed("query")?
-    } else {
-        args.query
+fn build_search_request(args: SearchArgs) -> Result<SearchRequest, CliError> {
+    let mut req = match (args.query, args.objective) {
+        (Some(_), Some(_)) => {
+            return Err(CliError::Usage(
+                "Specify either a positional query or --objective, not both".into(),
+            ));
+        }
+        (None, None) => {
+            return Err(CliError::Usage(
+                "Specify either a positional query or --objective".into(),
+            ));
+        }
+        (Some(raw_query), None) => {
+            let query = if raw_query == "-" {
+                read_stdin_trimmed("query")?
+            } else {
+                raw_query
+            };
+            SearchRequest::from_query(query)
+        }
+        (None, Some(raw_objective)) => {
+            let objective = if raw_objective == "-" {
+                read_stdin_trimmed("objective")?
+            } else {
+                raw_objective
+            };
+            SearchRequest::from_objective(objective)
+        }
     };
 
-    let mut req = SearchRequest::new(query);
+    req.mode = args.mode.map(Into::into);
+    if args.excerpts || args.excerpts_max_chars.is_some() {
+        req.excerpts = Some(ExcerptsConfig {
+            max_chars_per_result: args.excerpts_max_chars,
+        });
+    }
     req.since = args.since;
     req.until = args.until;
     req.as_of = args.as_of;
@@ -426,7 +531,10 @@ async fn run_search(client: &Bathyal, args: SearchArgs, json_mode: bool) -> Resu
     req.site_id = args.site_id;
     req.limit = args.limit;
     req.cursor = args.cursor;
+    Ok(req)
+}
 
+async fn run_search(client: &Bathyal, req: SearchRequest, json_mode: bool) -> Result<(), CliError> {
     if json_mode {
         let body = serde_json::to_value(&req)
             .map_err(|err| CliError::Usage(format!("Invalid search request: {err}")))?;
@@ -452,6 +560,76 @@ async fn run_search(client: &Bathyal, args: SearchArgs, json_mode: bool) -> Resu
         is_fetch: false,
     })?;
     print_search_results(&res)
+}
+
+fn build_extract_request(args: ExtractArgs) -> Result<ExtractRequest, CliError> {
+    let mut req = match (args.version_id, args.url) {
+        (Some(_), Some(_)) => {
+            return Err(CliError::Usage(
+                "Specify either --version-id or --url, not both".into(),
+            ));
+        }
+        (None, None) => {
+            return Err(CliError::Usage(
+                "Specify either --version-id or --url".into(),
+            ));
+        }
+        (Some(version_id), None) => {
+            if args.as_of.is_some() {
+                return Err(CliError::Usage(
+                    "--as-of is only valid with --url, not --version-id".into(),
+                ));
+            }
+            ExtractRequest::from_version_id(version_id)
+        }
+        (None, Some(raw_url)) => {
+            let url = if raw_url == "-" {
+                read_stdin_trimmed("URL")?
+            } else {
+                raw_url
+            };
+            let mut req = ExtractRequest::from_url(url);
+            req.as_of = args.as_of;
+            req
+        }
+    };
+
+    if !args.types.is_empty() {
+        req.types = Some(args.types.into_iter().map(Into::into).collect());
+    }
+    Ok(req)
+}
+
+async fn run_extract(
+    client: &Bathyal,
+    req: ExtractRequest,
+    json_mode: bool,
+) -> Result<(), CliError> {
+    if json_mode {
+        let body = serde_json::to_value(&req)
+            .map_err(|err| CliError::Usage(format!("Invalid extract request: {err}")))?;
+        let raw = client
+            .raw_request(
+                Method::POST,
+                "/v1/extract",
+                &[],
+                Some(&body),
+                Some("application/json"),
+                true,
+            )
+            .await
+            .map_err(|error| CliError::Sdk {
+                error,
+                is_fetch: true,
+            })?;
+        return write_verbatim(&raw.body);
+    }
+
+    let res = client.extract(&req).await.map_err(|error| CliError::Sdk {
+        error,
+        is_fetch: true,
+    })?;
+    print_extract_response(&res)
 }
 
 async fn run_fetch(client: &Bathyal, args: FetchArgs, json_mode: bool) -> Result<(), CliError> {

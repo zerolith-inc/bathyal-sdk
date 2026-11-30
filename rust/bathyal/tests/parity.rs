@@ -31,15 +31,16 @@ fn extract_operation_ids() -> BTreeSet<String> {
 fn bathyal_client_exposes_every_openapi_operation_id() {
     let spec_ops = extract_operation_ids();
     assert!(
-        spec_ops.len() >= 12,
-        "expected at least 12 operations in openapi/bathyal.json, got {}",
+        spec_ops.len() >= 13,
+        "expected at least 13 operations in openapi/bathyal.json, got {}",
         spec_ops.len()
     );
 
     // Compile-time verification that every operationId + companion method exists on Bathyal.
     let _check_methods = |client: &Bathyal| {
-        let search_req = bathyal::models::SearchRequest::new("q".into());
+        let search_req = bathyal::models::SearchRequest::from_query("q");
         let fetch_req = bathyal::models::FetchRequest::new("http://example.onion".into());
+        let extract_req = bathyal::models::ExtractRequest::from_version_id(1);
         let create_req = bathyal::models::CreateMonitorRequest::new(
             bathyal::models::MonitorKind::Keyword,
             "acme".into(),
@@ -49,6 +50,7 @@ fn bathyal_client_exposes_every_openapi_operation_id() {
 
         drop(client.search(&search_req));
         drop(client.fetch(&fetch_req));
+        drop(client.extract(&extract_req));
         drop(client.get_version(1));
         drop(client.get_version_markdown(1));
         drop(client.create_monitor(&create_req));
@@ -69,6 +71,7 @@ fn bathyal_client_exposes_every_openapi_operation_id() {
     let implemented_ops: BTreeSet<String> = [
         "search",
         "fetch",
+        "extract",
         "get_version",
         "create_monitor",
         "list_monitors",

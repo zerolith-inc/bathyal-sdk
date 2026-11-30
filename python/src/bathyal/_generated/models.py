@@ -9,10 +9,55 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 
+class CredentialExposure(BaseModel):
+    count: int = Field(
+        ..., description='Number of credential combo lines detected on the page.', ge=0
+    )
+    detected: bool = Field(
+        ...,
+        description='Whether credential combo lines were detected at or above the exposure threshold.',
+    )
+
+
 class ErrorResponse(BaseModel):
     error: str = Field(
         ...,
         description='Human-readable error message explaining why the request failed.',
+    )
+
+
+class ExcerptsConfig(BaseModel):
+    max_chars_per_result: int | None = Field(
+        None,
+        description='Maximum total characters of Markdown excerpts returned per result (200–6000, default 1200).',
+        ge=200,
+        le=6000,
+    )
+
+
+class ExtractMethod(Enum):
+    rules = 'rules'
+    model = 'model'
+    llm = 'llm'
+
+
+class ExtractType(Enum):
+    victims = 'victims'
+    listings = 'listings'
+    posts = 'posts'
+
+
+class ExtractionMeta(BaseModel):
+    complete: bool = Field(
+        ...,
+        description='Whether all requested extraction stages completed without fallback failure.',
+    )
+    truncated: bool = Field(
+        ...,
+        description='Whether chunked content was truncated at the 24-chunk model limit.',
+    )
+    types: list[ExtractType] = Field(
+        ..., description='Structured extraction types executed for this response.'
     )
 
 
@@ -70,6 +115,41 @@ class HitDeliveryStatus(Enum):
     skipped = 'skipped'
 
 
+class Identifier(BaseModel):
+    kind: str = Field(
+        ...,
+        description='Identifier kind (such as `onion`, `btc`, `xmr`, `eth`, `pgp`, `telegram`, `telegram_invite`, `email`, or `domain`).',
+    )
+    value: str = Field(..., description='Normalized identifier value.')
+
+
+class IndicatorKind(Enum):
+    ipv4 = 'ipv4'
+    cve = 'cve'
+    md5 = 'md5'
+    sha1 = 'sha1'
+    sha256 = 'sha256'
+
+
+class Listing(BaseModel):
+    category: str | None = Field(..., description='Marketplace category, or `null`.')
+    description: str | None = Field(
+        ..., description='Short verbatim listing description, or `null`.'
+    )
+    method: ExtractMethod = Field(
+        ...,
+        description='Extraction method that produced this record (`rules`, `model`, or `llm`).',
+    )
+    price: str | None = Field(
+        ..., description='Listed price text (including currency if stated), or `null`.'
+    )
+    ships_from: str | None = Field(
+        ..., description='Stated shipping origin, or `null`.'
+    )
+    title: str = Field(..., description='Listing title or product name.')
+    vendor: str | None = Field(..., description='Vendor or seller handle, or `null`.')
+
+
 class MonitorDeliverySummary(BaseModel):
     last_http_status: int | None = Field(
         ...,
@@ -107,10 +187,64 @@ class Network(Enum):
     telegram = 'telegram'
 
 
+class PlannedIdentifier(BaseModel):
+    kind: str = Field(
+        ...,
+        description='Identifier category (for example, `onion`, `btc`, `xmr`, `eth`, `pgp`, `telegram`, `telegram_invite`, `email`, or `domain`).',
+    )
+    value: str = Field(..., description='Normalized identifier value.')
+
+
+class Post(BaseModel):
+    author: str | None = Field(
+        ..., description='Post author or handle if present, or `null`.'
+    )
+    date: str | None = Field(
+        ..., description='Raw date string extracted from non-Telegram posts, or `null`.'
+    )
+    method: ExtractMethod = Field(
+        ...,
+        description='Extraction method that produced this record (`rules`, `model`, or `llm`).',
+    )
+    posted_at: AwareDatetime | None = Field(
+        ...,
+        description='RFC 3339 publication timestamp set only for Telegram posts, or `null`.',
+    )
+    text: str = Field(..., description='Redacted post text content.')
+    title: str | None = Field(
+        ..., description='Post or thread title if present, or `null`.'
+    )
+
+
 class RotateSecretResponse(BaseModel):
     secret: str = Field(
         ...,
         description='Newly generated HMAC-SHA256 signing key for `X-Signature`; the previous secret stops verifying immediately.',
+    )
+
+
+class SearchMode(Enum):
+    auto = 'auto'
+    keyword = 'keyword'
+    hybrid = 'hybrid'
+
+
+class SearchPlan(BaseModel):
+    identifiers: list[PlannedIdentifier] = Field(
+        ...,
+        description='Normalized identifiers matched via the exact-identifier index.',
+    )
+    mode: SearchMode = Field(
+        ...,
+        description='Resolved retrieval mode actually executed (`keyword` or `hybrid`).',
+    )
+    queries: list[str] = Field(
+        ...,
+        description='Query strings executed against the search index, including translations or planned queries.',
+    )
+    reranked: bool = Field(
+        ...,
+        description='Whether the returned results were reordered by the neural reranker.',
     )
 
 
@@ -177,6 +311,37 @@ class VersionSummary(BaseModel):
     version_id: int = Field(..., description='Numeric archive version ID.')
 
 
+class Victim(BaseModel):
+    country: str | None = Field(
+        ..., description='Victim country if stated on the page, or `null`.'
+    )
+    data_size: str | None = Field(
+        ...,
+        description='Reported stolen data volume (for example, `420 GB`), or `null`.',
+    )
+    deadline: str | None = Field(
+        ..., description='Stated ransom or publication deadline text, or `null`.'
+    )
+    description: str | None = Field(
+        ...,
+        description='Short verbatim description of the victim or breach, or `null`.',
+    )
+    domain: str | None = Field(
+        ..., description='Victim domain or website if stated on the page, or `null`.'
+    )
+    industry: str | None = Field(
+        ..., description='Victim industry or sector if stated on the page, or `null`.'
+    )
+    method: ExtractMethod = Field(
+        ...,
+        description='Extraction method that produced this record (`rules`, `model`, or `llm`).',
+    )
+    name: str = Field(..., description='Victim organization or individual name.')
+    published: str | None = Field(
+        ..., description='Stated leak publication status or date text, or `null`.'
+    )
+
+
 class WebhookHit(BaseModel):
     deleted_at: AwareDatetime | None = Field(
         ...,
@@ -235,6 +400,25 @@ class WebhookTest(BaseModel):
     test: bool = Field(
         ...,
         description='Always `true` to distinguish synthetic test deliveries from live hit notifications.',
+    )
+
+
+class ExtractRequest(BaseModel):
+    as_of: AwareDatetime | None = Field(
+        None,
+        description='RFC 3339 point-in-time snapshot timestamp for `url` lookups; invalid when combined with `version_id`.',
+    )
+    types: list[ExtractType] | None = Field(
+        None,
+        description='Structured record types to extract (`victims`, `listings`, `posts`). When omitted, defaults follow site kind and Telegram sources always include `posts`.',
+    )
+    url: str | None = Field(
+        None,
+        description='Target v3 `.onion` URL or archived Telegram post URL. Provide exactly one of `url` or `version_id`.',
+    )
+    version_id: int | None = Field(
+        None,
+        description='Archived version ID to extract from. Provide exactly one of `url` or `version_id`.',
     )
 
 
@@ -339,6 +523,14 @@ class HitsResponse(BaseModel):
     )
 
 
+class Indicator(BaseModel):
+    kind: IndicatorKind = Field(
+        ...,
+        description='Technical indicator kind (`ipv4`, `cve`, `md5`, `sha1`, or `sha256`).',
+    )
+    value: str = Field(..., description='Normalized indicator value.')
+
+
 class MonitorFilters(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -366,7 +558,11 @@ class SearchRequest(BaseModel):
     )
     cursor: str | None = Field(
         None,
-        description='Opaque pagination cursor returned by a previous search response.',
+        description='Opaque pagination cursor returned by a previous keyword search response; not supported with `objective` or explicit `mode: "hybrid"`.',
+    )
+    excerpts: ExcerptsConfig | None = Field(
+        None,
+        description='Presence enables plain Markdown excerpts per result (enabled by default with a 1200-character budget when `objective` is used).',
     )
     kind: list[SiteKind] | None = Field(
         None, description='Filter results to sites classified as any of these kinds.'
@@ -381,13 +577,25 @@ class SearchRequest(BaseModel):
         ge=1,
         le=100,
     )
+    mode: SearchMode | None = Field(
+        None,
+        description='Retrieval mode (`auto`, `keyword`, or `hybrid`; default `auto`).',
+    )
     network: list[Network] | None = Field(
         None,
         description='Filter results to sources on any of these networks (`onion`, `telegram`).',
     )
-    query: str = Field(
-        ...,
-        description='Search query text, phrase, or exact identifier (such as an `.onion` host, wallet address, PGP fingerprint, email, or `@channel`).',
+    objective: str | None = Field(
+        None,
+        description='Natural-language research goal (1–2000 characters) decomposed into search queries and identifiers with excerpts enabled by default. Provide exactly one of `query` or `objective`.',
+        max_length=2000,
+        min_length=1,
+    )
+    query: str | None = Field(
+        None,
+        description='Search query text, phrase, or exact identifier (1–2000 characters, such as an `.onion` host, wallet address, PGP fingerprint, email, or `@channel`). Provide exactly one of `query` or `objective`.',
+        max_length=2000,
+        min_length=1,
     )
     since: AwareDatetime | None = Field(
         None, description='RFC 3339 inclusive lower bound on version event timestamp.'
@@ -409,6 +617,10 @@ class SearchResult(BaseModel):
     deleted_at: AwareDatetime | None = Field(
         ...,
         description='RFC 3339 timestamp when the URL or post was observed deleted, or `null` if not deleted.',
+    )
+    excerpts: list[str] = Field(
+        ...,
+        description="Plain Markdown excerpts from the result's best-matching chunks in document order with credential combos redacted; empty when excerpts are not requested.",
     )
     first_seen: AwareDatetime = Field(
         ...,
@@ -438,7 +650,7 @@ class SearchResult(BaseModel):
     )
     score: float = Field(
         ...,
-        description='BM25 relevance score for the match (`0.0` for exact identifier hits without BM25 text match).',
+        description='Relevance score for the match (BM25 score in keyword mode, RRF score in hybrid mode, or reranker relevance score when reranked).',
     )
     site_id: int = Field(
         ..., description='Numeric site ID grouping mirrors of the same site.'
@@ -573,6 +785,69 @@ class CreateMonitorRequest(BaseModel):
     )
 
 
+class ExtractResponse(BaseModel):
+    credential_exposure: CredentialExposure = Field(
+        ...,
+        description='Summary of credential combo list exposure detected on the page.',
+    )
+    deleted_at: AwareDatetime | None = Field(
+        ...,
+        description='RFC 3339 timestamp when the URL or post was observed deleted, or `null` if not deleted.',
+    )
+    event_at: AwareDatetime = Field(
+        ...,
+        description='RFC 3339 event timestamp (publication or observation time, or live fetch timestamp).',
+    )
+    extraction: ExtractionMeta = Field(
+        ...,
+        description='Metadata describing which extraction stages ran and whether output is complete or truncated.',
+    )
+    identifiers: list[Identifier] = Field(
+        ..., description='Deterministic identifiers found on the redacted page.'
+    )
+    indicators: list[Indicator] = Field(
+        ...,
+        description='Technical indicators of compromise (`ipv4`, `cve`, `md5`, `sha1`, `sha256`) found on the redacted page.',
+    )
+    kind: SiteKind | None = Field(
+        ...,
+        description='Classification of the source site, or `null` if unclassified or live-fetched.',
+    )
+    lang: str | None = Field(
+        ...,
+        description='Detected ISO 639-1 language code of the version, or `null` if unknown.',
+    )
+    listings: list[Listing] = Field(
+        ..., description='Extracted marketplace listing records.'
+    )
+    network: Network = Field(
+        ..., description='Network where the source lives (`onion` or `telegram`).'
+    )
+    posts: list[Post] = Field(
+        ..., description='Extracted forum or Telegram post records.'
+    )
+    site_id: int | None = Field(
+        ...,
+        description='Numeric site ID grouping mirrors of the same site, or `null` when unavailable.',
+    )
+    source: str = Field(
+        ...,
+        description='Source identifier (v3 `.onion` host or Telegram channel/group name).',
+    )
+    title: str | None = Field(
+        ..., description='Page or post title, or `null` when unavailable.'
+    )
+    url: str = Field(
+        ..., description='Canonical URL of the extracted page or Telegram post.'
+    )
+    version_id: int | None = Field(
+        ..., description='Archived version ID, or `null` for live onion fetches.'
+    )
+    victims: list[Victim] = Field(
+        ..., description='Extracted ransomware or breach victim records.'
+    )
+
+
 class Monitor(BaseModel):
     backfill_days: int = Field(
         ..., description='Number of historical days configured for initial backfill.'
@@ -628,7 +903,11 @@ class MonitorsResponse(BaseModel):
 class SearchResponse(BaseModel):
     cursor: str | None = Field(
         ...,
-        description='Opaque pagination cursor for fetching the next page, or `null` when no more results remain.',
+        description='Opaque pagination cursor for fetching the next page in keyword mode, or `null` in hybrid/objective mode or when no more results remain.',
+    )
+    plan: SearchPlan = Field(
+        ...,
+        description='Summary of the resolved retrieval mode, executed queries, identifiers, and reranking status.',
     )
     results: list[SearchResult] = Field(
         ..., description='Ranked search result items for the current page.'
