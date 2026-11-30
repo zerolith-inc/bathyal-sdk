@@ -1,6 +1,5 @@
 use std::fmt::Display;
 use std::future::Future;
-use std::ops::Deref;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -48,14 +47,6 @@ pub struct CreateMonitorResponse {
     pub secret: Option<String>,
 }
 
-impl Deref for CreateMonitorResponse {
-    type Target = models::Monitor;
-
-    fn deref(&self) -> &Self::Target {
-        &self.monitor
-    }
-}
-
 /// Response returned when updating a monitor, including a new signing secret only when
 /// `webhook_url` was set or changed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -64,14 +55,6 @@ pub struct UpdateMonitorResponse {
     pub monitor: models::Monitor,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secret: Option<String>,
-}
-
-impl Deref for UpdateMonitorResponse {
-    type Target = models::Monitor;
-
-    fn deref(&self) -> &Self::Target {
-        &self.monitor
-    }
 }
 
 /// Raw HTTP response returned by [`Bathyal::raw_request`].
@@ -241,17 +224,6 @@ impl Bathyal {
     /// Creates a client using the given API key and default settings.
     pub fn new(api_key: impl Into<String>) -> Result<Self, BathyalError> {
         Self::builder().api_key(api_key).build()
-    }
-
-    /// Creates a client from environment variables (`BATHYAL_API_KEY`, optional `BATHYAL_BASE_URL`).
-    pub fn from_env() -> Result<Self, BathyalError> {
-        let mut builder = Self::builder();
-        if let Ok(base_url) = std::env::var("BATHYAL_BASE_URL") {
-            if !base_url.trim().is_empty() {
-                builder = builder.base_url(base_url);
-            }
-        }
-        builder.build()
     }
 
     /// Searches indexed Tor v3 onion pages and Telegram posts (`POST /v1/search`).
@@ -601,7 +573,8 @@ impl Bathyal {
             })?),
             None => None,
         };
-        self.execute(method, url, body_bytes, accept, idempotent)
+        let effective_idempotent = idempotent || is_idempotent_api_request(&method, path_and_query);
+        self.execute(method, url, body_bytes, accept, effective_idempotent)
             .await
     }
 
@@ -772,6 +745,34 @@ impl Bathyal {
             request_id: None,
         })
     }
+}
+
+fn normalize_api_path(path_and_query: &str) -> String {
+    let trimmed = path_and_query.trim();
+    let without_leading = trimmed.trim_start_matches('/');
+    let parsed_path = Url::parse(&format!("http://bathyal.invalid/{without_leading}"))
+        .map(|u| u.path().to_string())
+        .unwrap_or_else(|_| {
+            let base = trimmed.split(['?', '#']).next().unwrap_or("");
+            format!("/{}", base.trim_matches('/'))
+        });
+    let collapsed: Vec<&str> = parsed_path.split('/').filter(|s| !s.is_empty()).collect();
+    if collapsed.is_empty() {
+        "/".to_string()
+    } else {
+        format!("/{}", collapsed.join("/"))
+    }
+}
+
+fn is_idempotent_api_request(method: &Method, path_and_query: &str) -> bool {
+    matches!(
+        *method,
+        Method::GET | Method::HEAD | Method::OPTIONS | Method::DELETE
+    ) || (*method == Method::POST
+        && matches!(
+            normalize_api_path(path_and_query).as_str(),
+            "/v1/search" | "/v1/fetch" | "/v1/extract"
+        ))
 }
 
 fn should_retry_status(status: u16, idempotent: bool) -> bool {

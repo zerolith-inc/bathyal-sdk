@@ -377,9 +377,9 @@ async fn all_13_operations_headers_and_nullable_monitor_responses() {
         .await
         .expect("create_monitor with null last_hit_at/webhook_url/delivery/secret");
     assert_eq!(created.secret, None);
-    assert_eq!(created.last_hit_at, None);
-    assert_eq!(created.webhook_url, None);
-    assert_eq!(created.delivery, None);
+    assert_eq!(created.monitor.last_hit_at, None);
+    assert_eq!(created.monitor.webhook_url, None);
+    assert_eq!(created.monitor.delivery, None);
 
     let monitors = client.list_monitors().await.expect("list_monitors");
     assert_eq!(monitors.monitors.len(), 1);
@@ -945,4 +945,105 @@ fn webhook_helpers_match_shared_fixtures_and_reject_invalid_before_parse() {
     // Signature is verified BEFORE deserializing JSON
     let err = parse_webhook_hit(b"not json at all", "sha256=deadbeef", "secret").unwrap_err();
     assert!(matches!(err, BathyalError::WebhookSignature { .. }));
+}
+
+#[tokio::test]
+async fn raw_request_classifies_idempotent_post_paths_and_never_retries_502_504() {
+    // 1. POST /v1/search retries 503 -> 200 even if caller passed idempotent=false
+    let server = MockServer::start(vec![
+        MockReply::json(503, json!({"error": "unavailable"})),
+        MockReply::json(200, json!({"results": [], "cursor": null})),
+    ])
+    .await;
+    let (_, sleeper) = recording_sleeper();
+    let client = Bathyal::builder()
+        .api_key("bth_live_test")
+        .base_url(&server.base_url)
+        .max_retries(2)
+        .sleeper(sleeper)
+        .build()
+        .unwrap();
+    let res = client
+        .raw_request(
+            bathyal::Method::POST,
+            "v1/search/",
+            &[],
+            Some(&json!({"query": "acme"})),
+            None,
+            false,
+        )
+        .await
+        .expect("POST /v1/search should retry 503");
+    assert_eq!(res.status, 200);
+    assert_eq!(server.requests().len(), 2);
+
+    // 2. POST /v1/fetch retries 503 -> 200, but never retries 504
+    let server = MockServer::start(vec![
+        MockReply::json(503, json!({"error": "unavailable"})),
+        MockReply::json(200, json!({"ok": true})),
+        MockReply::json(504, json!({"error": "upstream timeout"})),
+        MockReply::json(200, json!({"unexpected": true})),
+    ])
+    .await;
+    let (_, sleeper) = recording_sleeper();
+    let client = Bathyal::builder()
+        .api_key("bth_live_test")
+        .base_url(&server.base_url)
+        .max_retries(2)
+        .sleeper(sleeper)
+        .build()
+        .unwrap();
+    let res = client
+        .raw_request(
+            bathyal::Method::POST,
+            "/v1/fetch?as_of=2026-04-01",
+            &[],
+            Some(&json!({"url": "http://ex.onion/"})),
+            None,
+            false,
+        )
+        .await
+        .expect("POST /v1/fetch should retry 503");
+    assert_eq!(res.status, 200);
+    let err = client
+        .raw_request(
+            bathyal::Method::POST,
+            "/v1/fetch",
+            &[],
+            Some(&json!({"url": "http://ex.onion/"})),
+            None,
+            false,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.status(), Some(504));
+    assert_eq!(server.requests().len(), 3);
+
+    // 3. POST /v1/extract retries 503 -> 200
+    let server = MockServer::start(vec![
+        MockReply::json(503, json!({"error": "unavailable"})),
+        MockReply::json(200, json!({"extracted": true})),
+    ])
+    .await;
+    let (_, sleeper) = recording_sleeper();
+    let client = Bathyal::builder()
+        .api_key("bth_live_test")
+        .base_url(&server.base_url)
+        .max_retries(2)
+        .sleeper(sleeper)
+        .build()
+        .unwrap();
+    let res = client
+        .raw_request(
+            bathyal::Method::POST,
+            "/v1/extract",
+            &[],
+            Some(&json!({"url": "http://ex.onion/"})),
+            None,
+            false,
+        )
+        .await
+        .expect("POST /v1/extract should retry 503");
+    assert_eq!(res.status, 200);
+    assert_eq!(server.requests().len(), 2);
 }

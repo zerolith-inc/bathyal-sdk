@@ -61,32 +61,25 @@ pub fn save_config(path: &Path, config: &StoredConfig) -> Result<(), String> {
     let serialized = toml::to_string_pretty(config)
         .map_err(|err| format!("Failed to serialize config: {err}"))?;
 
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(path)
-            .map_err(|err| format!("Failed to open {}: {err}", path.display()))?;
-        file.write_all(serialized.as_bytes())
-            .map_err(|err| format!("Failed to write {}: {err}", path.display()))?;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-            .map_err(|err| format!("Failed to set permissions on {}: {err}", path.display()))?;
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
     }
 
-    #[cfg(not(unix))]
+    let mut file = options
+        .open(path)
+        .map_err(|err| format!("Failed to open {}: {err}", path.display()))?;
+    file.write_all(serialized.as_bytes())
+        .map_err(|err| format!("Failed to write {}: {err}", path.display()))?;
+
+    #[cfg(unix)]
     {
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(path)
-            .map_err(|err| format!("Failed to open {}: {err}", path.display()))?;
-        file.write_all(serialized.as_bytes())
-            .map_err(|err| format!("Failed to write {}: {err}", path.display()))?;
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+            .map_err(|err| format!("Failed to set permissions on {}: {err}", path.display()))?;
     }
 
     Ok(())

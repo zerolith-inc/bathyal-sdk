@@ -19,14 +19,8 @@ pub fn verify_webhook_signature(raw_body: &[u8], signature_header: &str, secret:
     }
 
     let mut provided = [0u8; 32];
-    for (idx, chunk) in hex_digest.as_bytes().chunks_exact(2).enumerate() {
-        let Ok(s) = std::str::from_utf8(chunk) else {
-            return false;
-        };
-        let Ok(byte) = u8::from_str_radix(s, 16) else {
-            return false;
-        };
-        provided[idx] = byte;
+    if hex::decode_to_slice(hex_digest, &mut provided).is_err() {
+        return false;
     }
 
     let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(secret.as_bytes()) else {

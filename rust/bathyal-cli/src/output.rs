@@ -111,11 +111,9 @@ pub fn write_verbatim(bytes: &[u8]) -> Result<(), CliError> {
     stdout
         .write_all(bytes)
         .map_err(|err| CliError::Io(format!("Failed to write stdout: {err}")))?;
-    if io::stdout().is_terminal() && !bytes.is_empty() && !bytes.ends_with(b"\n") {
-        stdout
-            .write_all(b"\n")
-            .map_err(|err| CliError::Io(format!("Failed to write stdout: {err}")))?;
-    }
+    stdout
+        .flush()
+        .map_err(|err| CliError::Io(format!("Failed to flush stdout: {err}")))?;
     Ok(())
 }
 

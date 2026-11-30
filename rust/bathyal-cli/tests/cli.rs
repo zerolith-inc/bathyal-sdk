@@ -627,3 +627,315 @@ async fn cli_exact_exit_codes_0_through_8_and_json_stderr() {
 
     let _ = std::fs::remove_dir_all(&config_dir);
 }
+
+#[test]
+fn cli_json_usage_error_emits_structured_json_stderr() {
+    let config_dir = temp_dir("json-usage-err");
+
+    let out = run_cli(
+        &["--json", "versions", "get", "abc"],
+        &[],
+        None,
+        &config_dir,
+    );
+    assert_eq!(out.code, 2, "stdout={} stderr={}", out.stdout, out.stderr);
+    assert!(
+        out.stdout.is_empty(),
+        "expected empty stdout, got: {}",
+        out.stdout
+    );
+    let err_json: Value = serde_json::from_str(out.stderr.trim())
+        .unwrap_or_else(|e| panic!("expected JSON stderr, got error {e}: {}", out.stderr));
+    assert!(
+        err_json["error"]
+            .as_str()
+            .is_some_and(|msg| !msg.trim().is_empty()),
+        "expected non-empty error string in {err_json}"
+    );
+    assert!(
+        err_json["status"].is_null(),
+        "expected null status in {err_json}"
+    );
+    assert!(
+        err_json["request_id"].is_null(),
+        "expected null request_id in {err_json}"
+    );
+
+    // --help with --json should still display help and exit 0
+    let help_out = run_cli(&["--json", "--help"], &[], None, &config_dir);
+    assert_eq!(
+        help_out.code, 0,
+        "stdout={} stderr={}",
+        help_out.stdout, help_out.stderr
+    );
+    assert!(help_out.stdout.contains("Usage:"));
+
+    let _ = std::fs::remove_dir_all(&config_dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cli_api_idempotency_and_fetch_exit_code_8() {
+    let config_dir = temp_dir("api-idempotency");
+    let envs = [("BATHYAL_API_KEY", "bth_live_abcdef1234567890")];
+
+    // 1. api POST /v1/search retries 503 -> 200
+    let search_server = MockServer::start(vec![
+        MockReply::json(503, json!({"error": "temporarily unavailable"})),
+        MockReply::text(200, "application/json", r#"{"results":[],"cursor":null}"#),
+    ])
+    .await;
+    let out = run_cli(
+        &[
+            "--base-url",
+            &search_server.base_url,
+            "api",
+            "POST",
+            "/v1/search",
+            "-d",
+            r#"{"query":"acme"}"#,
+        ],
+        &envs,
+        None,
+        &config_dir,
+    );
+    assert_eq!(out.code, 0, "stderr: {}", out.stderr);
+    assert_eq!(out.stdout, r#"{"results":[],"cursor":null}"#);
+    assert_eq!(
+        search_server.requests().len(),
+        2,
+        "POST /v1/search must retry 503"
+    );
+
+    // 2. api POST /v1/extract retries 503 -> 200
+    let extract_server = MockServer::start(vec![
+        MockReply::json(503, json!({"error": "temporarily unavailable"})),
+        MockReply::text(200, "application/json", r#"{"ok":true}"#),
+    ])
+    .await;
+    let out = run_cli(
+        &[
+            "--base-url",
+            &extract_server.base_url,
+            "api",
+            "POST",
+            "v1/extract/",
+            "-d",
+            r#"{"url":"http://ex.onion/"}"#,
+        ],
+        &envs,
+        None,
+        &config_dir,
+    );
+    assert_eq!(out.code, 0, "stderr: {}", out.stderr);
+    assert_eq!(out.stdout, r#"{"ok":true}"#);
+    assert_eq!(
+        extract_server.requests().len(),
+        2,
+        "POST /v1/extract must retry 503"
+    );
+
+    // 3. api POST /v1/fetch returns exit code 8 on 504 and NEVER retries 504
+    let fetch_server = MockServer::start(vec![
+        MockReply::json(504, json!({"error": "upstream timeout"}))
+            .with_header("x-request-id", "req-api-504"),
+        MockReply::json(200, json!({"unexpected": true})),
+    ])
+    .await;
+    let out = run_cli(
+        &[
+            "--base-url",
+            &fetch_server.base_url,
+            "--json",
+            "api",
+            "POST",
+            "/v1/fetch",
+            "-d",
+            r#"{"url":"http://ex.onion/"}"#,
+        ],
+        &envs,
+        None,
+        &config_dir,
+    );
+    assert_eq!(out.code, 8, "stdout={} stderr={}", out.stdout, out.stderr);
+    assert_eq!(
+        fetch_server.requests().len(),
+        1,
+        "POST /v1/fetch must never retry 504"
+    );
+    let err_json: Value = serde_json::from_str(out.stderr.trim()).expect("json stderr");
+    assert_eq!(err_json["status"].as_u64(), Some(504));
+    assert_eq!(err_json["request_id"].as_str(), Some("req-api-504"));
+
+    // 4. api POST v1/fetch/?foo=bar returns exit code 8 on 502 and NEVER retries 502
+    let fetch_502_server = MockServer::start(vec![
+        MockReply::json(502, json!({"error": "upstream bad gateway"})),
+        MockReply::json(200, json!({"unexpected": true})),
+    ])
+    .await;
+    let out = run_cli(
+        &[
+            "--base-url",
+            &fetch_502_server.base_url,
+            "api",
+            "POST",
+            "v1/fetch/?foo=bar",
+            "-d",
+            r#"{"url":"http://ex.onion/"}"#,
+        ],
+        &envs,
+        None,
+        &config_dir,
+    );
+    assert_eq!(out.code, 8, "stdout={} stderr={}", out.stdout, out.stderr);
+    assert_eq!(
+        fetch_502_server.requests().len(),
+        1,
+        "POST /v1/fetch must never retry 502"
+    );
+
+    // 5. Non-idempotent api POST /v1/monitors does NOT retry 503
+    let monitor_server = MockServer::start(vec![
+        MockReply::json(503, json!({"error": "unavailable"})),
+        MockReply::json(201, json!({})),
+    ])
+    .await;
+    let out = run_cli(
+        &[
+            "--base-url",
+            &monitor_server.base_url,
+            "api",
+            "POST",
+            "/v1/monitors",
+            "-d",
+            r#"{"kind":"keyword","pattern":"acme"}"#,
+        ],
+        &envs,
+        None,
+        &config_dir,
+    );
+    assert_eq!(out.code, 1, "stdout={} stderr={}", out.stdout, out.stderr);
+    assert_eq!(
+        monitor_server.requests().len(),
+        1,
+        "POST /v1/monitors must not retry 503"
+    );
+
+    let _ = std::fs::remove_dir_all(&config_dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cli_json_stdout_is_verbatim_even_on_tty() {
+    let config_dir = temp_dir("json-tty-verbatim");
+    let raw_body = "{}";
+    let server = MockServer::start(vec![
+        MockReply::text(200, "application/json", raw_body),
+        MockReply::text(200, "application/json", raw_body),
+    ])
+    .await;
+    let envs = [("BATHYAL_API_KEY", "bth_live_abcdef1234567890")];
+
+    // 1. Piped stdout: exact byte-for-byte body with no trailing newline
+    let out = run_cli(
+        &["--base-url", &server.base_url, "--json", "monitors", "list"],
+        &envs,
+        None,
+        &config_dir,
+    );
+    assert_eq!(out.code, 0, "stderr: {}", out.stderr);
+    assert_eq!(out.stdout.as_bytes(), raw_body.as_bytes());
+
+    // 2. TTY stdout (via PTY with stdin=DEVNULL and hard 5s timeout): still exact verbatim bytes
+    #[cfg(unix)]
+    {
+        let script = r#"
+import errno, os, pty, select, subprocess, sys, termios, time
+
+bin_path, base_url = sys.argv[1], sys.argv[2]
+master, slave = pty.openpty()
+attrs = termios.tcgetattr(slave)
+attrs[1] &= ~termios.OPOST
+termios.tcsetattr(slave, termios.TCSANOW, attrs)
+
+proc = subprocess.Popen(
+    [bin_path, "--base-url", base_url, "--json", "monitors", "list"],
+    stdin=subprocess.DEVNULL,
+    stdout=slave,
+    stderr=subprocess.PIPE,
+)
+os.close(slave)
+
+chunks = []
+deadline = time.monotonic() + 5.0
+try:
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            proc.kill()
+            raise TimeoutError("bathyal timed out on PTY stdout test")
+        r, _, _ = select.select([master], [], [], min(0.2, remaining))
+        if r:
+            try:
+                data = os.read(master, 4096)
+            except OSError as e:
+                if e.errno == errno.EIO:
+                    break
+                raise
+            if not data:
+                break
+            chunks.append(data)
+        elif proc.poll() is not None:
+            while True:
+                r2, _, _ = select.select([master], [], [], 0.05)
+                if not r2:
+                    break
+                try:
+                    data = os.read(master, 4096)
+                except OSError as e:
+                    if e.errno == errno.EIO:
+                        break
+                    raise
+                if not data:
+                    break
+                chunks.append(data)
+            break
+finally:
+    os.close(master)
+
+stderr_bytes = proc.stderr.read() if proc.stderr else b""
+rc = proc.wait(timeout=5)
+if rc != 0:
+    sys.stderr.write(stderr_bytes.decode("utf-8", errors="replace"))
+    sys.exit(rc)
+sys.stdout.write(b"".join(chunks).hex())
+"#;
+
+        let py_out = Command::new("python3")
+            .arg("-c")
+            .arg(script)
+            .arg(env!("CARGO_BIN_EXE_bathyal"))
+            .arg(&server.base_url)
+            .env("BATHYAL_API_KEY", "bth_live_abcdef1234567890")
+            .env("XDG_CONFIG_HOME", &config_dir)
+            .env("HOME", &config_dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .expect("run python3 pty check");
+
+        assert!(
+            py_out.status.success(),
+            "pty check failed: status={:?} stderr={}",
+            py_out.status.code(),
+            String::from_utf8_lossy(&py_out.stderr)
+        );
+        let hex_out = String::from_utf8_lossy(&py_out.stdout);
+        let expected_hex = "7b7d"; // b"{}" with NO trailing newline (0x0a)
+        assert_eq!(
+            hex_out, expected_hex,
+            "expected verbatim TTY stdout bytes {{}} (hex {expected_hex}), got hex {hex_out}"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&config_dir);
+}

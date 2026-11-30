@@ -1,8 +1,9 @@
 mod config;
 mod output;
 
+use std::ffi::OsString;
 use std::fs;
-use std::io::{self, IsTerminal, Read, Write};
+use std::io::{self, IsTerminal, Read};
 use std::process::ExitCode;
 
 use bathyal::models::{
@@ -297,9 +298,34 @@ enum AuthCommand {
     Logout,
 }
 
+fn has_json_flag(args: impl IntoIterator<Item = OsString>) -> bool {
+    args.into_iter()
+        .skip(1)
+        .take_while(|arg| arg != "--")
+        .any(|arg| arg == "--json")
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(err) => {
+            if matches!(
+                err.kind(),
+                clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion
+            ) {
+                err.exit();
+            }
+            if has_json_flag(std::env::args_os()) {
+                let rendered = err.render().to_string();
+                let trimmed = rendered.trim();
+                let message = trimmed.strip_prefix("error: ").unwrap_or(trimmed);
+                CliError::Usage(message.to_string()).print_stderr(true);
+                return ExitCode::from(2);
+            }
+            err.exit();
+        }
+    };
     let json_mode = cli.json;
 
     match run(cli).await {
@@ -736,10 +762,16 @@ async fn run_api(client: &Bathyal, args: ApiArgs) -> Result<(), CliError> {
         None => None,
     };
 
+    let normalized_path = normalize_api_path(&args.path);
     let idempotent = matches!(
         method,
         Method::GET | Method::HEAD | Method::OPTIONS | Method::DELETE
-    );
+    ) || (method == Method::POST
+        && matches!(
+            normalized_path.as_str(),
+            "/v1/search" | "/v1/fetch" | "/v1/extract"
+        ));
+    let is_fetch = method == Method::POST && normalized_path == "/v1/fetch";
     let raw = client
         .raw_request(
             method,
@@ -750,8 +782,28 @@ async fn run_api(client: &Bathyal, args: ApiArgs) -> Result<(), CliError> {
             idempotent,
         )
         .await
-        .map_err(sdk_err)?;
+        .map_err(|error| CliError::Sdk { error, is_fetch })?;
     write_verbatim(&raw.body)
+}
+
+fn normalize_api_path(path_and_query: &str) -> String {
+    let trimmed = path_and_query.trim();
+    let path_only = trimmed.split(['?', '#']).next().unwrap_or("");
+    let mut segments: Vec<&str> = Vec::new();
+    for segment in path_only.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                segments.pop();
+            }
+            other => segments.push(other),
+        }
+    }
+    if segments.is_empty() {
+        "/".to_string()
+    } else {
+        format!("/{}", segments.join("/"))
+    }
 }
 
 async fn run_auth(
@@ -766,15 +818,8 @@ async fn run_auth(
             let key = if api_key_stdin || !io::stdin().is_terminal() {
                 read_stdin_trimmed("API key")?
             } else {
-                let mut stderr = io::stderr().lock();
-                write!(stderr, "Bathyal API key: ").map_err(|err| CliError::Io(err.to_string()))?;
-                stderr
-                    .flush()
-                    .map_err(|err| CliError::Io(err.to_string()))?;
-                let mut line = String::new();
-                io::stdin()
-                    .read_line(&mut line)
-                    .map_err(|err| CliError::Io(err.to_string()))?;
+                let line = rpassword::prompt_password("Bathyal API key: ")
+                    .map_err(|err| CliError::Io(format!("Failed to read API key: {err}")))?;
                 let trimmed = line.trim().to_string();
                 if trimmed.is_empty() {
                     return Err(CliError::Usage("API key must not be empty".into()));
