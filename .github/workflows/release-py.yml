@@ -1,0 +1,77 @@
+name: Release Python SDK
+
+on:
+  push:
+    tags:
+      - "py-v*"
+
+permissions: {}
+
+jobs:
+  verify:
+    name: Verify & Build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: extractions/setup-just@v3
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: typescript/pnpm-lock.yaml
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - run: uv python install 3.12
+      - run: pnpm --dir typescript install --frozen-lockfile
+      - run: uv sync --directory python --frozen
+
+      - name: Verify tag matches python/pyproject.toml
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#py-v}"
+          PKG_VERSION="$(uv run --directory python python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
+            echo "Tag version ($TAG_VERSION) does not match python/pyproject.toml ($PKG_VERSION)" >&2
+            exit 1
+          fi
+
+      - run: just check-generated
+      - run: uv run --directory python ruff check
+      - run: uv run --directory python ruff format --check
+      - run: uv run --directory python pytest
+      - run: uv --directory python build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-dist
+          path: python/dist/
+
+  publish:
+    name: Publish bathyal to PyPI
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/

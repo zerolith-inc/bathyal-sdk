@@ -1,0 +1,184 @@
+name: Release Bathyal CLI
+
+on:
+  push:
+    tags:
+      - "cli-v*"
+
+permissions: {}
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: extractions/setup-just@v3
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: typescript/pnpm-lock.yaml
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Verify tag matches rust/bathyal-cli/Cargo.toml
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#cli-v}"
+          CRATE_VERSION="$(cargo metadata --manifest-path rust/Cargo.toml --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "bathyal-cli") | .version')"
+          if [ "$TAG_VERSION" != "$CRATE_VERSION" ]; then
+            echo "Tag version ($TAG_VERSION) does not match rust/bathyal-cli/Cargo.toml ($CRATE_VERSION)" >&2
+            exit 1
+          fi
+
+      - run: pnpm --dir typescript install --frozen-lockfile
+      - run: uv sync --project python --frozen
+      - run: just check-generated
+      - run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
+      - run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
+      - run: cargo test --manifest-path rust/Cargo.toml --workspace
+
+  build:
+    name: Build (${{ matrix.target }})
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            archive: tar.gz
+            bin: bathyal
+            smoke_test: true
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-latest
+            archive: tar.gz
+            bin: bathyal
+            cross_aarch64_linux: true
+            smoke_test: false
+          - target: x86_64-apple-darwin
+            os: macos-15
+            archive: tar.gz
+            bin: bathyal
+            smoke_test: false
+          - target: aarch64-apple-darwin
+            os: macos-15
+            archive: tar.gz
+            bin: bathyal
+            smoke_test: true
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            archive: zip
+            bin: bathyal.exe
+            smoke_test: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: ${{ matrix.target }}
+
+      - name: Install aarch64-linux-gnu cross compiler
+        if: matrix.cross_aarch64_linux
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+
+      - name: Build release binary
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+          CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
+        run: cargo build --manifest-path rust/Cargo.toml -p bathyal-cli --release --locked --target ${{ matrix.target }}
+
+      - name: Smoke test binary
+        if: matrix.smoke_test
+        shell: bash
+        run: |
+          "rust/target/${{ matrix.target }}/release/${{ matrix.bin }}" --version
+
+      - name: Package tar.gz archive
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          NAME="bathyal-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          STAGE="dist/${NAME}"
+          mkdir -p "$STAGE"
+          cp "rust/target/${{ matrix.target }}/release/${{ matrix.bin }}" "$STAGE/"
+          cp LICENSE "$STAGE/LICENSE"
+          cp rust/bathyal-cli/README.md "$STAGE/README.md"
+          tar -C dist -czf "dist/${NAME}.tar.gz" "$NAME"
+          rm -rf "$STAGE"
+
+      - name: Package zip archive
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $Name = "bathyal-${env:GITHUB_REF_NAME}-${{ matrix.target }}"
+          $Stage = "dist/$Name"
+          New-Item -ItemType Directory -Force -Path $Stage | Out-Null
+          Copy-Item "rust/target/${{ matrix.target }}/release/${{ matrix.bin }}" "$Stage/"
+          Copy-Item "LICENSE" "$Stage/LICENSE"
+          Copy-Item "rust/bathyal-cli/README.md" "$Stage/README.md"
+          Compress-Archive -Path $Stage -DestinationPath "dist/$Name.zip"
+          Remove-Item -Recurse -Force $Stage
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.target }}
+          path: dist/*
+
+  release:
+    name: Create GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cli-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        working-directory: release-assets
+        run: |
+          LC_ALL=C sha256sum bathyal-* > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "Bathyal CLI ${GITHUB_REF_NAME#cli-}" \
+            --generate-notes \
+            release-assets/*

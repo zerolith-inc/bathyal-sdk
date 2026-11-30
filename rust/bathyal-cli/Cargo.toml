@@ -1,7 +1,10 @@
 [package]
 name = "bathyal-cli"
+version = "0.1.0"
 description = "Official CLI for the Bathyal API"
-version.workspace = true
+readme = "README.md"
+keywords = ["bathyal", "cli", "api", "security"]
+categories = ["command-line-utilities"]
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

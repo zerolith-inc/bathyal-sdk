@@ -1,6 +1,7 @@
 # Protect hand-written crate files and workspace integration
 Cargo.toml
 Cargo.lock
+LICENSE
 README.md
 .gitignore
 .travis.yml

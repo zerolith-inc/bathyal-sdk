@@ -1,0 +1,92 @@
+name: Release TypeScript SDK
+
+on:
+  push:
+    tags:
+      - "ts-v*"
+
+permissions: {}
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: extractions/setup-just@v3
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: typescript/pnpm-lock.yaml
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Verify tag matches typescript/package.json
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#ts-v}"
+          PKG_VERSION="$(node -p "require('./typescript/package.json').version")"
+          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
+            echo "Tag version ($TAG_VERSION) does not match typescript/package.json ($PKG_VERSION)" >&2
+            exit 1
+          fi
+          SDK_VERSION="$(node -e 'const fs = require("node:fs"); const m = fs.readFileSync("typescript/src/version.ts", "utf8").match(/SDK_VERSION\s*=\s*"([^"]+)"/); if (!m) process.exit(1); console.log(m[1]);')"
+          if [ "$TAG_VERSION" != "$SDK_VERSION" ]; then
+            echo "Tag version ($TAG_VERSION) does not match typescript/src/version.ts ($SDK_VERSION)" >&2
+            exit 1
+          fi
+
+      - run: pnpm --dir typescript install --frozen-lockfile
+      - run: uv sync --project python --frozen
+      - run: just check-generated
+      - run: pnpm --dir typescript lint
+      - run: pnpm --dir typescript typecheck
+      - run: pnpm --dir typescript build
+      - run: pnpm --dir typescript test
+
+  publish:
+    name: Publish @bathyal/sdk to npm
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: typescript/pnpm-lock.yaml
+
+      # npm Trusted Publishing (OIDC) requires npm CLI >= 11.5.1.
+      - name: Upgrade npm for Trusted Publishing
+        run: |
+          npm install -g npm@latest
+          npm --version
+
+      - run: pnpm --dir typescript install --frozen-lockfile
+      - run: pnpm --dir typescript build
+
+      - name: Publish to npm with provenance
+        working-directory: typescript
+        run: npm publish --provenance --access public
