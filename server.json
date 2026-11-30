@@ -1,0 +1,19 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "ai.bathyal/bathyal",
+  "title": "Bathyal",
+  "description": "Search and monitor Tor .onion sites and public Telegram channels with exact identifier lookup.",
+  "version": "0.1.0",
+  "websiteUrl": "https://bathyal.ai",
+  "repository": {
+    "url": "https://github.com/zerolith-inc/bathyal-sdk",
+    "source": "github",
+    "id": "1477888460"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.bathyal.ai/mcp"
+    }
+  ]
+}
