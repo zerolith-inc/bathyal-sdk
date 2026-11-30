@@ -1,8 +1,13 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import {
+  BathyalError,
+  WebhookSignatureError,
+  parseWebhookHit,
+  verifyWebhookSignature,
+} from "../src/index.js";
 
 interface WebhookVector {
   name: string;
@@ -25,27 +30,6 @@ const fixtures = JSON.parse(
   readFileSync(fixturePath, "utf8"),
 ) as WebhookFixtureFile;
 
-function verifySignature(
-  secret: string,
-  body: string,
-  signature: string,
-): boolean {
-  if (!signature.startsWith("sha256=")) {
-    return false;
-  }
-  const providedHex = signature.slice("sha256=".length);
-  if (!/^[0-9a-f]{64}$/.test(providedHex)) {
-    return false;
-  }
-  const expectedHex = createHmac("sha256", Buffer.from(secret, "utf8"))
-    .update(Buffer.from(body, "utf8"))
-    .digest("hex");
-  return timingSafeEqual(
-    Buffer.from(providedHex, "hex"),
-    Buffer.from(expectedHex, "hex"),
-  );
-}
-
 describe("fixtures/webhook.json", () => {
   it("declares expected header and algorithm", () => {
     expect(fixtures.header).toBe("X-Signature");
@@ -54,11 +38,74 @@ describe("fixtures/webhook.json", () => {
   });
 
   for (const vector of fixtures.vectors) {
-    it(`${vector.name} (${vector.valid ? "valid" : "invalid"})`, () => {
+    it(`verifyWebhookSignature: ${vector.name} (${vector.valid ? "valid" : "invalid"})`, async () => {
       expect(() => JSON.parse(vector.body)).not.toThrow();
       expect(
-        verifySignature(vector.secret, vector.body, vector.signature),
+        await verifyWebhookSignature(
+          vector.body,
+          vector.signature,
+          vector.secret,
+        ),
+      ).toBe(vector.valid);
+      expect(
+        await verifyWebhookSignature(
+          new TextEncoder().encode(vector.body),
+          vector.signature,
+          vector.secret,
+        ),
       ).toBe(vector.valid);
     });
+
+    if (vector.kind === "hit") {
+      it(`parseWebhookHit: ${vector.name}`, async () => {
+        if (vector.valid) {
+          const hit = await parseWebhookHit(
+            vector.body,
+            vector.signature,
+            vector.secret,
+          );
+          const parsed = JSON.parse(vector.body) as {
+            hit_id: string;
+            monitor_id: string;
+            version_id: number;
+          };
+          expect(hit.hit_id).toBe(parsed.hit_id);
+          expect(hit.monitor_id).toBe(parsed.monitor_id);
+          expect(hit.version_id).toBe(parsed.version_id);
+        } else {
+          await expect(
+            parseWebhookHit(vector.body, vector.signature, vector.secret),
+          ).rejects.toBeInstanceOf(WebhookSignatureError);
+        }
+      });
+    } else if (vector.kind === "test" && vector.valid) {
+      it(`parseWebhookHit rejects test payload: ${vector.name}`, async () => {
+        await expect(
+          parseWebhookHit(vector.body, vector.signature, vector.secret),
+        ).rejects.toBeInstanceOf(BathyalError);
+      });
+    }
   }
+
+  it("rejects uppercase hex and null/undefined signatures", async () => {
+    const valid = fixtures.vectors[0];
+    expect(valid).toBeDefined();
+    if (!valid) return;
+    expect(
+      await verifyWebhookSignature(
+        valid.body,
+        valid.signature.toUpperCase(),
+        valid.secret,
+      ),
+    ).toBe(false);
+    expect(await verifyWebhookSignature(valid.body, null, valid.secret)).toBe(
+      false,
+    );
+    expect(
+      await verifyWebhookSignature(valid.body, undefined, valid.secret),
+    ).toBe(false);
+    expect(await verifyWebhookSignature(valid.body, valid.signature, "")).toBe(
+      false,
+    );
+  });
 });

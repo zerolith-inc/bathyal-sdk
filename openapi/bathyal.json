@@ -1,0 +1,2536 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Bathyal API",
+    "description": "Dark-web search, fetch, version archive, and real-time monitoring API for Tor v3 onion services and Telegram channels.",
+    "version": "0.1.0"
+  },
+  "servers": [
+    {
+      "url": "https://api.bathyal.ai",
+      "description": "Production API"
+    }
+  ],
+  "paths": {
+    "/v1/fetch": {
+      "post": {
+        "tags": [
+          "fetch"
+        ],
+        "summary": "Fetch a page or archived snapshot",
+        "description": "Fetches a v3 `.onion` page live over Tor and returns cleaned Markdown, or reads a point-in-time archived version when `as_of` is supplied. Telegram post URLs are always served from the archive.",
+        "operationId": "fetch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FetchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Fetched or archived page content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FetchResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Insufficient balance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API key lacks required scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Archived version not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Upstream response exceeds 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported upstream content type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Archive lookup failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Upstream fetch failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Fetch timed out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/hits": {
+      "get": {
+        "tags": [
+          "monitors"
+        ],
+        "summary": "List organization hits",
+        "description": "Returns paginated recent hits across all non-deleted monitors belonging to the authenticated organization, newest first.",
+        "operationId": "list_hits",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of hits to return per page (1–100; defaults to 100 for one monitor and 20 for organization hits).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "delivery_status",
+            "in": "query",
+            "description": "Filter hits by webhook delivery status (`pending`, `delivered`, `failed`, or `skipped`).",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/HitDeliveryStatus"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque pagination cursor returned by a previous hits response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recent organization hits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HitsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API key lacks required scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/monitors": {
+      "get": {
+        "tags": [
+          "monitors"
+        ],
+        "summary": "List monitors",
+        "description": "Returns all non-deleted monitors belonging to the authenticated organization, including hit counts and webhook delivery health.",
+        "operationId": "list_monitors",
+        "responses": {
+          "200": {
+            "description": "Organization monitors",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitorsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API key lacks required scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "monitors"
+        ],
+        "summary": "Create a monitor",
+        "description": "Creates a new keyword, identifier, or domain monitor and immediately charges the monthly monitor fee to the organization's balance. Returns the monitor along with a one-time HMAC-SHA256 signing secret when `webhook_url` is set.",
+        "operationId": "create_monitor",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMonitorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Monitor created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateMonitorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid monitor request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Insufficient balance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API key lacks required scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Monitor limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/monitors/{id}": {
+      "delete": {
+        "tags": [
+          "monitors"
+        ],
+        "summary": "Delete a monitor",
+        "description": "Soft-deletes a monitor so it stops matching new versions, delivering webhooks, and renewing at future billing cycles.",
+        "operationId": "delete_monitor",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Monitor ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Monitor deleted"
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API key lacks required scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Monitor not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "monitors"
+        ],
+        "summary": "Update a monitor",
+        "description": "Updates a monitor's status (`active` or `paused`) and/or replaces its `webhook_url`. Setting `webhook_url` generates and returns a new one-time signing secret; resuming a paused monitor past its billing date charges the next monthly fee.",
+        "operationId": "update_monitor",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Monitor ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMonitorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Monitor updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateMonitorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid update request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Insufficient balance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API key lacks required scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Monitor not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Monitor is suspended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/monitors/{id}/hits": {
+      "get": {
+        "tags": [
+          "monitors"
+        ],
+        "summary": "List hits for a monitor",
+        "description": "Returns paginated hits for a single monitor, newest first, with optional filtering by webhook delivery status.",
+        "operationId": "list_monitor_hits",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Monitor ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of hits to return per page (1–100; defaults to 100 for one monitor and 20 for organization hits).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "delivery_status",
+            "in": "query",
+            "description": "Filter hits by webhook delivery status (`pending`, `delivered`, `failed`, or `skipped`).",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/HitDeliveryStatus"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque pagination cursor returned by a previous hits response.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Monitor hits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HitsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API key lacks required scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Monitor not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/monitors/{id}/hits/{hit_id}/redeliver": {
+      "post": {
+        "tags": [
+          "monitors"
+        ],
+        "summary": "Redeliver a hit webhook",
+        "description": "Immediately attempts webhook delivery for a pending or failed hit on an active monitor with a configured webhook URL and returns the updated hit.",
+        "operationId": "redeliver_hit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Monitor ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "hit_id",
+            "in": "path",
+            "description": "Hit ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Redelivery attempted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Hit"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API key lacks required scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Monitor or hit not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Monitor or hit cannot be redelivered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/monitors/{id}/rotate-secret": {
+      "post": {
+        "tags": [
+          "monitors"
+        ],
+        "summary": "Rotate monitor webhook secret",
+        "description": "Generates a new HMAC-SHA256 webhook signing secret for the monitor. The previous secret stops verifying immediately.",
+        "operationId": "rotate_monitor_secret",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Monitor ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Webhook signing secret rotated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RotateSecretResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API key lacks required scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Monitor not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Monitor has no webhook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/monitors/{id}/test": {
+      "post": {
+        "tags": [
+          "monitors"
+        ],
+        "summary": "Test monitor webhook",
+        "description": "Sends a signed `WebhookTest` payload to the monitor's configured webhook URL and returns the HTTP status, error code, and round-trip latency.",
+        "operationId": "test_monitor_webhook",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Monitor ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Webhook test delivery result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestWebhookResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API key lacks required scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Monitor not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Monitor has no webhook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/search": {
+      "post": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Search indexed pages and posts",
+        "description": "Searches indexed Tor v3 onion pages and Telegram posts by full-text query, phrase, or exact identifier with optional time, language, site kind, network, and liveness filters.",
+        "operationId": "search",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Search results",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid search request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Insufficient balance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API key lacks required scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Search failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    },
+    "/v1/versions/{id}": {
+      "get": {
+        "tags": [
+          "versions"
+        ],
+        "summary": "Get an archived version",
+        "description": "Retrieves an archived page or post version by ID. Returns raw Markdown (`text/markdown; charset=utf-8`) by default, or structured JSON `VersionDetail` (including metadata, extracted identifiers, revision history, and Markdown) when `Accept: application/json` is sent.",
+        "operationId": "get_version",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Version ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Version detail (application/json) or raw Markdown (text/markdown)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionDetail"
+                }
+              },
+              "text/markdown": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Insufficient balance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "API key lacks required scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Version not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Version lookup failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer_auth": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CreateMonitorRequest": {
+        "type": "object",
+        "description": "Request payload to create a new monitor.",
+        "required": [
+          "kind",
+          "pattern"
+        ],
+        "properties": {
+          "backfill_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of historical days to backfill on creation (0–365, default 0).",
+            "maximum": 365,
+            "minimum": 0
+          },
+          "filters": {
+            "$ref": "#/components/schemas/MonitorFilters",
+            "description": "Optional language, site kind, and network filters restricting which versions match."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MonitorKind",
+            "description": "Matching mode for the monitor (`keyword`, `identifier`, or `domain`)."
+          },
+          "name": {
+            "type": "string",
+            "description": "Human-readable label for the monitor (1–80 characters; defaults to the pattern)."
+          },
+          "pattern": {
+            "type": "string",
+            "description": "Phrase, identifier, or domain name to match against indexed versions."
+          },
+          "webhook_url": {
+            "type": "string",
+            "description": "Public `http` or `https` URL that receives signed `POST` webhook deliveries for each hit."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreateMonitorResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Monitor"
+          },
+          {
+            "type": "object",
+            "required": [
+              "secret"
+            ],
+            "properties": {
+              "secret": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "HMAC-SHA256 signing key for `X-Signature` (as the UTF-8 bytes of this string), or `null` when no webhook URL was set."
+              }
+            }
+          }
+        ],
+        "description": "Response returned when creating a monitor, including the one-time webhook signing secret if a webhook URL was provided."
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "description": "Standard JSON error envelope returned for 4xx and 5xx responses.",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Human-readable error message explaining why the request failed."
+          }
+        }
+      },
+      "FetchRequest": {
+        "type": "object",
+        "description": "Request payload for `POST /v1/fetch`.",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 timestamp; when set, returns the archived version current at or before this time instead of fetching live."
+          },
+          "url": {
+            "type": "string",
+            "description": "Target v3 `.onion` URL or Telegram post URL (`https://t.me/...`, `telegram://group/...`) to fetch."
+          }
+        }
+      },
+      "FetchResult": {
+        "type": "object",
+        "description": "Content and metadata returned by `POST /v1/fetch` for a live onion fetch or archived snapshot.",
+        "required": [
+          "url",
+          "final_url",
+          "status",
+          "fetched_at",
+          "content_type",
+          "title",
+          "markdown"
+        ],
+        "properties": {
+          "content_type": {
+            "type": "string",
+            "description": "Content-Type header returned by the upstream server or `text/markdown; charset=utf-8` for archive reads."
+          },
+          "deleted_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 timestamp when an archived URL or post was observed deleted; omitted when not deleted."
+          },
+          "fetched_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 timestamp when the page was fetched (or the archived version's event timestamp)."
+          },
+          "final_url": {
+            "type": "string",
+            "description": "Final canonical URL after following any redirects or resolving an archived post."
+          },
+          "markdown": {
+            "type": "string",
+            "description": "Cleaned text-only Markdown representation of the page content."
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "description": "HTTP status code returned by the upstream server or recorded for the archived version.",
+            "minimum": 0
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Extracted page title, or `null` when the page has no title."
+          },
+          "url": {
+            "type": "string",
+            "description": "Original URL supplied in the fetch request."
+          },
+          "version_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Numeric archive version ID; present for archived lookups and omitted for live fetches."
+          }
+        }
+      },
+      "Hit": {
+        "type": "object",
+        "description": "Indexed version that matched a monitor, along with its webhook delivery metadata.",
+        "required": [
+          "id",
+          "monitor_id",
+          "monitor_name",
+          "version_id",
+          "url",
+          "network",
+          "source",
+          "site_id",
+          "title",
+          "snippet",
+          "kind",
+          "lang",
+          "first_seen",
+          "published_at",
+          "deleted_at",
+          "alive",
+          "backfill",
+          "created_at",
+          "delivery_status",
+          "attempts",
+          "last_http_status",
+          "last_error",
+          "last_tried_at",
+          "delivered_at",
+          "next_try_at"
+        ],
+        "properties": {
+          "alive": {
+            "type": "boolean",
+            "description": "Whether at least one source mirror for this site is currently reachable."
+          },
+          "attempts": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Total number of webhook delivery attempts performed so far."
+          },
+          "backfill": {
+            "type": "boolean",
+            "description": "Whether this hit came from historical backfill prior to monitor creation."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 timestamp when the hit record was created."
+          },
+          "deleted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "RFC 3339 timestamp when the URL or post was observed deleted, or `null` if not deleted."
+          },
+          "delivered_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "RFC 3339 timestamp when webhook delivery succeeded, or `null` if not delivered."
+          },
+          "delivery_status": {
+            "$ref": "#/components/schemas/HitDeliveryStatus",
+            "description": "Current webhook delivery status for this hit."
+          },
+          "first_seen": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 timestamp when this version was first seen by the crawler."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique hit UUID."
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SiteKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Classification of the source site, or `null` if unclassified."
+          },
+          "lang": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Detected ISO 639-1 language code of the matched version, or `null` if unknown."
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Machine-readable error code from the most recent failed attempt, or `null` if none."
+          },
+          "last_http_status": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "HTTP status code from the most recent delivery attempt, or `null` if none or transport failed."
+          },
+          "last_tried_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "RFC 3339 timestamp of the most recent delivery attempt, or `null` if never attempted."
+          },
+          "monitor_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID of the monitor that produced this hit."
+          },
+          "monitor_name": {
+            "type": "string",
+            "description": "Label of the monitor that produced this hit."
+          },
+          "network": {
+            "$ref": "#/components/schemas/Network",
+            "description": "Network where the matched source lives (`onion` or `telegram`)."
+          },
+          "next_try_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "RFC 3339 timestamp when the next retry attempt is scheduled, or `null` when not scheduled."
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "RFC 3339 publication timestamp reported by the source (for example, Telegram post time), or `null`."
+          },
+          "site_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Numeric site ID grouping mirrors of the same site, or `null` when ungrouped."
+          },
+          "snippet": {
+            "type": "string",
+            "description": "Plain-text excerpt of the matched chunk centered around the match."
+          },
+          "source": {
+            "type": "string",
+            "description": "Source identifier (v3 `.onion` host or Telegram channel/group name)."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Page or post title, or `null` when unavailable."
+          },
+          "url": {
+            "type": "string",
+            "description": "Canonical URL of the matched page or Telegram post."
+          },
+          "version_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Numeric ID of the matched page or post version."
+          }
+        }
+      },
+      "HitDeliveryStatus": {
+        "type": "string",
+        "description": "Delivery state of a monitor hit's webhook notification.",
+        "enum": [
+          "pending",
+          "delivered",
+          "failed",
+          "skipped"
+        ]
+      },
+      "HitsResponse": {
+        "type": "object",
+        "description": "Paginated list of monitor hits.",
+        "required": [
+          "hits",
+          "cursor"
+        ],
+        "properties": {
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Opaque pagination cursor for fetching the next page, or `null` when no more hits remain."
+          },
+          "hits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Hit"
+            },
+            "description": "Monitor hits for the current page, ordered newest first."
+          }
+        }
+      },
+      "Monitor": {
+        "type": "object",
+        "description": "Configured monitor and its match and delivery statistics.",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "pattern",
+          "filters",
+          "webhook_url",
+          "status",
+          "backfill_days",
+          "created_at",
+          "next_bill_at",
+          "last_hit_at",
+          "hits_7d",
+          "hits_total",
+          "delivery"
+        ],
+        "properties": {
+          "backfill_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of historical days configured for initial backfill."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 timestamp when the monitor was created."
+          },
+          "delivery": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MonitorDeliverySummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Webhook delivery summary, or `null` when no webhook URL is configured."
+          },
+          "filters": {
+            "$ref": "#/components/schemas/MonitorFilters",
+            "description": "Active language, site kind, and network filters for this monitor."
+          },
+          "hits_7d": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of hits recorded in the last 7 days."
+          },
+          "hits_total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total number of hits recorded across the monitor's lifetime."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique monitor UUID."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MonitorKind",
+            "description": "Matching mode (`keyword`, `identifier`, or `domain`)."
+          },
+          "last_hit_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "RFC 3339 timestamp of the most recent hit, or `null` if the monitor has not matched yet."
+          },
+          "name": {
+            "type": "string",
+            "description": "Human-readable monitor label."
+          },
+          "next_bill_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 timestamp when the next monthly monitor billing cycle is due."
+          },
+          "pattern": {
+            "type": "string",
+            "description": "Normalized pattern matched against indexed versions."
+          },
+          "status": {
+            "$ref": "#/components/schemas/MonitorStatus",
+            "description": "Current lifecycle status (`active`, `paused`, or `suspended`)."
+          },
+          "webhook_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Configured webhook endpoint URL, or `null` when webhook delivery is disabled."
+          }
+        }
+      },
+      "MonitorDeliverySummary": {
+        "type": "object",
+        "description": "Summary of webhook delivery health for a monitor with a configured webhook URL.",
+        "required": [
+          "undelivered",
+          "last_http_status",
+          "last_tried_at"
+        ],
+        "properties": {
+          "last_http_status": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "HTTP status code from the most recent webhook delivery attempt, or `null` if none yet."
+          },
+          "last_tried_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "RFC 3339 timestamp of the most recent webhook delivery attempt, or `null` if none yet."
+          },
+          "undelivered": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Count of hits currently failed or awaiting retry after at least one failed attempt."
+          }
+        }
+      },
+      "MonitorFilters": {
+        "type": "object",
+        "description": "Optional filters restricting which indexed versions can trigger hits for a monitor.",
+        "properties": {
+          "kind": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SiteKind"
+            },
+            "description": "Site kinds to match; omit to match all site kinds."
+          },
+          "lang": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "ISO 639-1 language codes to match; omit to match all languages."
+          },
+          "network": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Network"
+            },
+            "description": "Networks to match; omit to match all networks."
+          }
+        },
+        "additionalProperties": false
+      },
+      "MonitorKind": {
+        "type": "string",
+        "description": "Matching mode used by a monitor.",
+        "enum": [
+          "keyword",
+          "identifier",
+          "domain"
+        ]
+      },
+      "MonitorStatus": {
+        "type": "string",
+        "description": "Lifecycle status of a monitor.",
+        "enum": [
+          "active",
+          "paused",
+          "suspended"
+        ]
+      },
+      "MonitorsResponse": {
+        "type": "object",
+        "description": "List of active, paused, and suspended monitors belonging to the organization.",
+        "required": [
+          "monitors"
+        ],
+        "properties": {
+          "monitors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Monitor"
+            },
+            "description": "Monitors belonging to the authenticated organization, ordered by creation time."
+          }
+        }
+      },
+      "MutableMonitorStatus": {
+        "type": "string",
+        "description": "Monitor status values that can be set directly via `PATCH /v1/monitors/{id}`.",
+        "enum": [
+          "active",
+          "paused"
+        ]
+      },
+      "Network": {
+        "type": "string",
+        "description": "Network where an indexed source lives.",
+        "enum": [
+          "onion",
+          "telegram"
+        ]
+      },
+      "RotateSecretResponse": {
+        "type": "object",
+        "description": "Response returned after rotating a monitor's webhook signing secret.",
+        "required": [
+          "secret"
+        ],
+        "properties": {
+          "secret": {
+            "type": "string",
+            "description": "Newly generated HMAC-SHA256 signing key for `X-Signature`; the previous secret stops verifying immediately."
+          }
+        }
+      },
+      "SearchRequest": {
+        "type": "object",
+        "description": "Request payload for `POST /v1/search`.",
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "alive": {
+            "type": "boolean",
+            "description": "Filter results by whether the source site currently has at least one reachable mirror (`true`) or is offline (`false`)."
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 point-in-time snapshot; evaluates the latest version at or before this time and excludes pages deleted on or before it."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Opaque pagination cursor returned by a previous search response."
+          },
+          "kind": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SiteKind"
+            },
+            "description": "Filter results to sites classified as any of these kinds."
+          },
+          "lang": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Filter results to pages matching any of these ISO 639-1 language codes (for example, `en`, `ru`)."
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Maximum number of results to return per page (1–100, default 20).",
+            "maximum": 100,
+            "minimum": 1
+          },
+          "network": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Network"
+            },
+            "description": "Filter results to sources on any of these networks (`onion`, `telegram`)."
+          },
+          "query": {
+            "type": "string",
+            "description": "Search query text, phrase, or exact identifier (such as an `.onion` host, wallet address, PGP fingerprint, email, or `@channel`)."
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 inclusive lower bound on version event timestamp."
+          },
+          "site_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Restrict results to pages belonging to a single numeric site ID."
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 inclusive upper bound on version event timestamp."
+          }
+        }
+      },
+      "SearchResponse": {
+        "type": "object",
+        "description": "Paginated search results returned by `POST /v1/search`.",
+        "required": [
+          "results",
+          "cursor"
+        ],
+        "properties": {
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Opaque pagination cursor for fetching the next page, or `null` when no more results remain."
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SearchResult"
+            },
+            "description": "Ranked search result items for the current page."
+          }
+        }
+      },
+      "SearchResult": {
+        "type": "object",
+        "description": "Single search result representing a matched page or Telegram post version.",
+        "required": [
+          "site_id",
+          "network",
+          "source",
+          "mirrors",
+          "alive",
+          "url",
+          "version_id",
+          "title",
+          "snippet",
+          "first_seen",
+          "last_seen",
+          "published_at",
+          "deleted_at",
+          "lang",
+          "kind",
+          "score"
+        ],
+        "properties": {
+          "alive": {
+            "type": "boolean",
+            "description": "Whether at least one source mirror for this site is currently reachable."
+          },
+          "deleted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "RFC 3339 timestamp when the URL or post was observed deleted, or `null` if not deleted."
+          },
+          "first_seen": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 timestamp when this version was first seen by the crawler."
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SiteKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Classification of the source site, or `null` if unclassified."
+          },
+          "lang": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Detected ISO 639-1 language code of the version, or `null` if unknown."
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 timestamp when this version was most recently observed unchanged."
+          },
+          "mirrors": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of additional known mirrors for this site beyond the primary source."
+          },
+          "network": {
+            "$ref": "#/components/schemas/Network",
+            "description": "Network where the source lives (`onion` or `telegram`)."
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "RFC 3339 publication timestamp reported by the source (for example, Telegram post time), or `null`."
+          },
+          "score": {
+            "type": "number",
+            "format": "double",
+            "description": "BM25 relevance score for the match (`0.0` for exact identifier hits without BM25 text match)."
+          },
+          "site_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Numeric site ID grouping mirrors of the same site."
+          },
+          "snippet": {
+            "type": "string",
+            "description": "HTML-escaped excerpt around the match, with matched query terms wrapped in `<b>` tags when highlighted."
+          },
+          "source": {
+            "type": "string",
+            "description": "Source identifier (v3 `.onion` host or Telegram channel/group name)."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Page or post title, or `null` when unavailable."
+          },
+          "url": {
+            "type": "string",
+            "description": "Canonical URL of the matched page or Telegram post."
+          },
+          "version_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Numeric ID of the matched archived version."
+          }
+        }
+      },
+      "SiteKind": {
+        "type": "string",
+        "description": "Classification of an indexed site or channel.",
+        "enum": [
+          "leak_site",
+          "market",
+          "forum",
+          "paste",
+          "other"
+        ]
+      },
+      "TestWebhookResponse": {
+        "type": "object",
+        "description": "Result of sending a signed synthetic test webhook to a monitor's configured endpoint.",
+        "required": [
+          "ok",
+          "http_status",
+          "error",
+          "duration_ms"
+        ],
+        "properties": {
+          "duration_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Round-trip duration of the test delivery attempt in milliseconds.",
+            "minimum": 0
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Machine-readable delivery error code (`timeout`, `connection_failed`, `blocked_host`), or `null` when an HTTP response was received."
+          },
+          "http_status": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "HTTP status code returned by the webhook endpoint, or `null` if no response was received.",
+            "minimum": 0
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "Whether the webhook endpoint responded with a 2xx HTTP status code."
+          }
+        }
+      },
+      "UpdateMonitorRequest": {
+        "type": "object",
+        "description": "Request payload to update a monitor's status or webhook URL.",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/MutableMonitorStatus",
+            "description": "New lifecycle status (`active` or `paused`). Suspended monitors cannot be changed directly."
+          },
+          "webhook_url": {
+            "type": "string",
+            "description": "Public `http` or `https` URL to set or replace the monitor's webhook endpoint; generates a new signing secret."
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateMonitorResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Monitor"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "secret": {
+                "type": "string",
+                "description": "New HMAC-SHA256 signing key for `X-Signature`; present only when `webhook_url` was set or changed in this request."
+              }
+            }
+          }
+        ],
+        "description": "Response returned when updating a monitor, including a newly generated signing secret only when `webhook_url` was updated."
+      },
+      "VersionDetail": {
+        "type": "object",
+        "description": "Full metadata, extracted identifiers, revision history, and Markdown body for an archived version.",
+        "required": [
+          "version_id",
+          "url",
+          "network",
+          "source",
+          "site_id",
+          "kind",
+          "lang",
+          "mirrors",
+          "alive",
+          "dead_since",
+          "deleted_at",
+          "title",
+          "first_seen",
+          "last_seen",
+          "published_at",
+          "event_at",
+          "previous_version_id",
+          "identifiers",
+          "versions",
+          "version_count",
+          "markdown"
+        ],
+        "properties": {
+          "alive": {
+            "type": "boolean",
+            "description": "Whether at least one source mirror for this site is currently reachable."
+          },
+          "dead_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "RFC 3339 timestamp when the site was marked unreachable, or `null` if alive or unknown."
+          },
+          "deleted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "RFC 3339 timestamp when the URL or post was observed deleted, or `null` if not deleted."
+          },
+          "event_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 event timestamp used for timeline ordering and point-in-time queries."
+          },
+          "first_seen": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 timestamp when this version was first seen by the crawler."
+          },
+          "identifiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VersionIdentifier"
+            },
+            "description": "Deduplicated normalized identifiers extracted from this version."
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SiteKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Classification of the source site, or `null` if unclassified."
+          },
+          "lang": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Detected ISO 639-1 language code of this version, or `null` if unknown."
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 timestamp when this version was most recently observed unchanged."
+          },
+          "markdown": {
+            "type": "string",
+            "description": "Full cleaned text-only Markdown body of this archived version."
+          },
+          "mirrors": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of additional known mirrors for this site beyond the primary source."
+          },
+          "network": {
+            "$ref": "#/components/schemas/Network",
+            "description": "Network where the source lives (`onion` or `telegram`)."
+          },
+          "previous_version_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Numeric ID of the immediately preceding version for the same URL, or `null` if this is the earliest version."
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "RFC 3339 publication timestamp reported by the source, or `null`."
+          },
+          "site_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Numeric site ID grouping mirrors of the same site, or `null` when ungrouped."
+          },
+          "source": {
+            "type": "string",
+            "description": "Source identifier (v3 `.onion` host or Telegram channel/group name)."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Page or post title, or `null` when unavailable."
+          },
+          "url": {
+            "type": "string",
+            "description": "Canonical URL of the archived page or Telegram post."
+          },
+          "version_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total number of archived versions recorded for this URL."
+          },
+          "version_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Numeric archive version ID."
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VersionSummary"
+            },
+            "description": "Up to 100 most recent archived versions for the same URL, ordered newest first."
+          }
+        }
+      },
+      "VersionIdentifier": {
+        "type": "object",
+        "description": "Normalized identifier extracted from an archived version.",
+        "required": [
+          "kind",
+          "value"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "Identifier category (for example, `onion`, `btc`, `xmr`, `eth`, `pgp`, `telegram`, `telegram_invite`, `email`, or `domain`)."
+          },
+          "value": {
+            "type": "string",
+            "description": "Normalized identifier value."
+          }
+        }
+      },
+      "VersionSummary": {
+        "type": "object",
+        "description": "Summary entry in a version's revision history for the same URL.",
+        "required": [
+          "version_id",
+          "title",
+          "event_at"
+        ],
+        "properties": {
+          "event_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 event timestamp (publication/edit time or first-seen crawl time) for this version."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Page or post title recorded for this version, or `null` when unavailable."
+          },
+          "version_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Numeric archive version ID."
+          }
+        }
+      },
+      "WebhookHit": {
+        "type": "object",
+        "description": "Signed JSON payload delivered via `POST` to a monitor's configured webhook URL when a hit occurs.",
+        "required": [
+          "hit_id",
+          "monitor_id",
+          "matched",
+          "network",
+          "source",
+          "site_id",
+          "url",
+          "version_id",
+          "title",
+          "snippet",
+          "first_seen",
+          "published_at",
+          "deleted_at",
+          "kind",
+          "lang"
+        ],
+        "properties": {
+          "deleted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "RFC 3339 timestamp when the URL or post was observed deleted, or `null` if not deleted."
+          },
+          "first_seen": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 timestamp when this version was first seen by the crawler."
+          },
+          "hit_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique hit UUID."
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SiteKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Classification of the source site, or `null` if unclassified."
+          },
+          "lang": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Detected ISO 639-1 language code of the matched version, or `null` if unknown."
+          },
+          "matched": {
+            "type": "string",
+            "description": "Pattern configured on the monitor that matched this version."
+          },
+          "monitor_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID of the monitor that matched."
+          },
+          "network": {
+            "$ref": "#/components/schemas/Network",
+            "description": "Network where the matched source lives (`onion` or `telegram`)."
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "RFC 3339 publication timestamp reported by the source, or `null`."
+          },
+          "site_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Numeric site ID grouping mirrors of the same site, or `null` when ungrouped."
+          },
+          "snippet": {
+            "type": "string",
+            "description": "Plain-text excerpt of the matched chunk centered around the match."
+          },
+          "source": {
+            "type": "string",
+            "description": "Source identifier (v3 `.onion` host or Telegram channel/group name)."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Page or post title, or `null` when unavailable."
+          },
+          "url": {
+            "type": "string",
+            "description": "Canonical URL of the matched page or Telegram post."
+          },
+          "version_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Numeric ID of the matched archived version."
+          }
+        }
+      },
+      "WebhookTest": {
+        "type": "object",
+        "description": "JSON payload delivered to a monitor's webhook endpoint by `POST /v1/monitors/{id}/test`.",
+        "required": [
+          "test",
+          "monitor_id",
+          "matched"
+        ],
+        "properties": {
+          "matched": {
+            "type": "string",
+            "description": "Pattern configured on the monitor."
+          },
+          "monitor_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID of the monitor being tested."
+          },
+          "test": {
+            "type": "boolean",
+            "description": "Always `true` to distinguish synthetic test deliveries from live hit notifications."
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearer_auth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "search",
+      "description": "Full-text and exact-identifier search across indexed onion pages and Telegram posts."
+    },
+    {
+      "name": "versions",
+      "description": "Retrieve archived page and post versions as Markdown or structured metadata."
+    },
+    {
+      "name": "fetch",
+      "description": "Fetch a live v3 onion page over Tor or read a point-in-time archived snapshot."
+    },
+    {
+      "name": "monitors",
+      "description": "Create and manage persistent keyword, identifier, and domain monitors and webhook hits."
+    }
+  ]
+}
