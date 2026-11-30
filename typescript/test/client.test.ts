@@ -11,12 +11,19 @@ import {
   BathyalError,
   ConflictError,
   ConnectionError,
+  type ExcerptsConfig,
+  type ExtractRequest,
+  type ExtractResponse,
   ForbiddenError,
   InsufficientBalanceError,
   InvalidRequestError,
   NotFoundError,
   RateLimitError,
   SDK_VERSION,
+  type SearchMode,
+  type SearchPlan,
+  type SearchRequest,
+  type SearchResponse,
   ServerError,
   TimeoutError,
 } from "../src/index.js";
@@ -345,10 +352,11 @@ describe("Bathyal client over local HTTP server", () => {
     const fetchRes = await client.fetch({ url: "http://example.onion/post/1" });
     expect(fetchRes.status).toBe(200);
 
-    const extractRes = await client.extract({
+    const extractReq = {
       version_id: 101,
       types: ["victims", "posts"],
-    });
+    } satisfies ExtractRequest;
+    const extractRes: ExtractResponse = await client.extract(extractReq);
     expect(extractRes.victims).toHaveLength(1);
     expect(extractRes.extraction.complete).toBe(true);
     expect(JSON.parse(recorded[2]?.body ?? "{}")).toEqual({
@@ -435,14 +443,18 @@ describe("Bathyal client over local HTTP server", () => {
     };
 
     const client = new Bathyal({ apiKey: "bth_test_key", baseUrl });
-    const res = await client.search({
+    const mode = "hybrid" satisfies SearchMode;
+    const excerpts = { max_chars_per_result: 1500 } satisfies ExcerptsConfig;
+    const request = {
       objective: "Find recent ransomware victims in healthcare",
-      mode: "hybrid",
-      excerpts: { max_chars_per_result: 1500 },
-    });
+      mode,
+      excerpts,
+    } satisfies SearchRequest;
+    const res: SearchResponse = await client.search(request);
+    const plan: SearchPlan = res.plan;
 
-    expect(res.plan.mode).toBe("hybrid");
-    expect(res.plan.reranked).toBe(true);
+    expect(plan.mode).toBe("hybrid");
+    expect(plan.reranked).toBe(true);
     expect(res.results[0]?.excerpts).toEqual([
       "Acme Corp healthcare breach posted.",
     ]);
@@ -808,6 +820,47 @@ describe("Retry invariants", () => {
             "retry-after": "120",
           },
         });
+      }
+      return new Response(JSON.stringify(SAMPLE_EXTRACT_RESPONSE), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+
+    vi.useFakeTimers();
+    try {
+      const client = new Bathyal({
+        apiKey: "bth_key",
+        maxRetries: 1,
+        fetch: mockFetch,
+      });
+      const promise = client.extract({ version_id: 101 });
+      await vi.advanceTimersByTimeAsync(119_999);
+      expect(attempts).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      const res = await promise;
+      expect(res.version_id).toBe(101);
+      expect(attempts).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("honors Retry-After: 120 on 503 without capping sleep", async () => {
+    let attempts = 0;
+    const mockFetch: typeof globalThis.fetch = async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        return new Response(
+          JSON.stringify({ error: "service temporarily unavailable" }),
+          {
+            status: 503,
+            headers: {
+              "content-type": "application/json",
+              "retry-after": "120",
+            },
+          },
+        );
       }
       return new Response(JSON.stringify(SAMPLE_EXTRACT_RESPONSE), {
         status: 200,

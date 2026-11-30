@@ -223,7 +223,7 @@ class Bathyal:
             if attempt < self._max_retries and should_retry_status(
                 response.status_code, idempotent=idempotent
             ):
-                time.sleep(retry_delay_seconds(attempt, err))
+                time.sleep(retry_delay_seconds(attempt, err, response))
                 continue
             raise err
 
@@ -235,7 +235,7 @@ class Bathyal:
         *,
         objective: str | None = None,
         mode: SearchMode | str | None = None,
-        excerpts: ExcerptsConfig | dict[str, Any] | bool | None = None,
+        excerpts: ExcerptsConfig | dict[str, Any] | None = None,
         alive: bool | None = None,
         as_of: datetime | str | None = None,
         cursor: str | None = None,
@@ -420,7 +420,7 @@ class Bathyal:
         max_items: int,
         objective: str | None = None,
         mode: SearchMode | str | None = None,
-        excerpts: ExcerptsConfig | dict[str, Any] | bool | None = None,
+        excerpts: ExcerptsConfig | dict[str, Any] | None = None,
         alive: bool | None = None,
         as_of: datetime | str | None = None,
         cursor: str | None = None,
@@ -583,7 +583,7 @@ class AsyncBathyal:
             if attempt < self._max_retries and should_retry_status(
                 response.status_code, idempotent=idempotent
             ):
-                await asyncio.sleep(retry_delay_seconds(attempt, err))
+                await asyncio.sleep(retry_delay_seconds(attempt, err, response))
                 continue
             raise err
 
@@ -595,7 +595,7 @@ class AsyncBathyal:
         *,
         objective: str | None = None,
         mode: SearchMode | str | None = None,
-        excerpts: ExcerptsConfig | dict[str, Any] | bool | None = None,
+        excerpts: ExcerptsConfig | dict[str, Any] | None = None,
         alive: bool | None = None,
         as_of: datetime | str | None = None,
         cursor: str | None = None,
@@ -780,7 +780,7 @@ class AsyncBathyal:
         max_items: int,
         objective: str | None = None,
         mode: SearchMode | str | None = None,
-        excerpts: ExcerptsConfig | dict[str, Any] | bool | None = None,
+        excerpts: ExcerptsConfig | dict[str, Any] | None = None,
         alive: bool | None = None,
         as_of: datetime | str | None = None,
         cursor: str | None = None,

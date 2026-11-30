@@ -11,7 +11,9 @@ cargo add bathyal
 ## Quickstart
 
 ```rust,no_run
-use bathyal::models::{ExtractRequest, ExtractType, FetchRequest, SearchMode, SearchRequest};
+use bathyal::models::{
+    ExcerptsConfig, ExtractRequest, ExtractType, FetchRequest, SearchMode, SearchRequest,
+};
 use bathyal::Bathyal;
 
 #[tokio::main]
@@ -20,12 +22,14 @@ async fn main() -> Result<(), bathyal::BathyalError> {
     let client = Bathyal::builder().build()?;
 
     // Search indexed onion pages and Telegram posts (keyword or semantic objective)
-    let query = SearchRequest::from_query("example.com").with_limit(20);
+    let mut query = SearchRequest::from_query("example.com");
+    query.limit = Some(20);
     let results = client.search(&query).await?;
 
-    let semantic_req = SearchRequest::from_objective("Find recent ransomware victims in healthcare")
-        .with_mode(SearchMode::Hybrid)
-        .with_default_excerpts();
+    let mut semantic_req =
+        SearchRequest::from_objective("Find recent ransomware victims in healthcare");
+    semantic_req.mode = Some(SearchMode::Hybrid);
+    semantic_req.excerpts = Some(ExcerptsConfig::new());
     let semantic = client.search(&semantic_req).await?;
     println!("Executed mode: {:?}", semantic.plan.mode);
 
@@ -37,8 +41,8 @@ async fn main() -> Result<(), bathyal::BathyalError> {
 
     // Extract structured intelligence or read archived version Markdown
     if let Some(first) = results.results.first() {
-        let extract_req = ExtractRequest::from_version_id(first.version_id)
-            .with_types(vec![ExtractType::Victims, ExtractType::Posts]);
+        let mut extract_req = ExtractRequest::from_version_id(first.version_id);
+        extract_req.types = Some(vec![ExtractType::Victims, ExtractType::Posts]);
         let extracted = client.extract(&extract_req).await?;
         println!("Extracted {} victims", extracted.victims.len());
 

@@ -423,8 +423,8 @@ async fn all_13_operations_headers_and_nullable_monitor_responses() {
         .expect("fetch");
     assert_eq!(fetch_res.markdown, "# Hello");
 
-    let extract_req = ExtractRequest::from_version_id(99)
-        .with_types(vec![ExtractType::Victims, ExtractType::Posts]);
+    let mut extract_req = ExtractRequest::from_version_id(99);
+    extract_req.types = Some(vec![ExtractType::Victims, ExtractType::Posts]);
     let extract_res = client.extract(&extract_req).await.expect("extract");
     assert_eq!(extract_res.victims.len(), 1);
     assert!(extract_res.extraction.complete);
@@ -562,11 +562,11 @@ async fn semantic_search_with_objective_mode_and_excerpts() {
         .build()
         .unwrap();
 
-    let req = SearchRequest::from_objective("Find healthcare ransomware victims")
-        .with_mode(SearchMode::Hybrid)
-        .with_excerpts(ExcerptsConfig {
-            max_chars_per_result: Some(1500),
-        });
+    let mut req = SearchRequest::from_objective("Find healthcare ransomware victims");
+    req.mode = Some(SearchMode::Hybrid);
+    req.excerpts = Some(ExcerptsConfig {
+        max_chars_per_result: Some(1500),
+    });
     let res = client.search(&req).await.expect("semantic search");
     assert_eq!(res.plan.mode, SearchMode::Hybrid);
     assert!(res.plan.reranked);
@@ -689,6 +689,33 @@ async fn retry_429_honors_retry_after_120_without_60s_cap_and_http_date() {
         "HTTP-date Retry-After should be ~90s, got {:?}",
         recorded[1]
     );
+}
+
+#[tokio::test]
+async fn retry_503_honors_retry_after_120_without_cap() {
+    let server = MockServer::start(vec![
+        MockReply::json(503, json!({"error": "service unavailable"}))
+            .with_header("retry-after", "120"),
+        MockReply::json(200, sample_extract_response()),
+    ])
+    .await;
+
+    let (sleeps, sleeper) = recording_sleeper();
+    let client = Bathyal::builder()
+        .api_key("bth_live_test")
+        .base_url(&server.base_url)
+        .max_retries(1)
+        .sleeper(sleeper)
+        .build()
+        .unwrap();
+
+    let res = client
+        .extract(&ExtractRequest::from_version_id(99))
+        .await
+        .expect("503 with Retry-After should succeed after retry");
+    assert_eq!(res.version_id, Some(99));
+    assert_eq!(server.requests().len(), 2);
+    assert_eq!(*sleeps.lock().unwrap(), vec![Duration::from_secs(120)]);
 }
 
 #[tokio::test]

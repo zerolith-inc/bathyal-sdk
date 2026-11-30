@@ -11,7 +11,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use crate::error::{error_from_response, extract_request_id, format_body_preview, BathyalError};
+use crate::error::{
+    error_from_response, extract_request_id, format_body_preview, parse_retry_after, BathyalError,
+};
 use crate::models;
 use crate::pagination::{paginate, Paginator};
 use crate::SDK_VERSION;
@@ -53,30 +55,6 @@ impl models::SearchRequest {
             ..Self::new()
         }
     }
-
-    /// Sets the retrieval mode (`auto`, `keyword`, or `hybrid`).
-    pub fn with_mode(mut self, mode: models::SearchMode) -> Self {
-        self.mode = Some(mode);
-        self
-    }
-
-    /// Configures plain Markdown excerpts returned per result.
-    pub fn with_excerpts(mut self, excerpts: models::ExcerptsConfig) -> Self {
-        self.excerpts = Some(excerpts);
-        self
-    }
-
-    /// Enables plain Markdown excerpts with the server's default character budget.
-    pub fn with_default_excerpts(mut self) -> Self {
-        self.excerpts = Some(models::ExcerptsConfig::new());
-        self
-    }
-
-    /// Sets the maximum number of results to return per page.
-    pub fn with_limit(mut self, limit: i64) -> Self {
-        self.limit = Some(limit);
-        self
-    }
 }
 
 impl models::ExtractRequest {
@@ -94,18 +72,6 @@ impl models::ExtractRequest {
             url: Some(url.into()),
             ..Self::new()
         }
-    }
-
-    /// Sets an RFC 3339 point-in-time snapshot timestamp for `url` lookups.
-    pub fn with_as_of(mut self, as_of: impl Into<String>) -> Self {
-        self.as_of = Some(as_of.into());
-        self
-    }
-
-    /// Restricts structured extraction to the specified record types.
-    pub fn with_types(mut self, types: Vec<models::ExtractType>) -> Self {
-        self.types = Some(types);
-        self
     }
 }
 
@@ -822,7 +788,17 @@ impl Bathyal {
             let bytes = response.bytes().await.unwrap_or_default();
             let err = error_from_response(status, &headers, &bytes);
             if attempt < max_retries && should_retry_status(status, idempotent) {
-                let delay = err.retry_after().unwrap_or_else(|| backoff_delay(attempt));
+                let retry_after = err.retry_after().or_else(|| {
+                    (status == 503)
+                        .then(|| {
+                            headers
+                                .get("retry-after")
+                                .and_then(|v| v.to_str().ok())
+                                .and_then(parse_retry_after)
+                        })
+                        .flatten()
+                });
+                let delay = retry_after.unwrap_or_else(|| backoff_delay(attempt));
                 (self.inner.sleeper)(delay).await;
                 continue;
             }

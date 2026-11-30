@@ -210,12 +210,19 @@ impl From<CliExtractType> for ExtractType {
 }
 
 #[derive(Debug, Args)]
-struct SearchArgs {
+#[group(required = true, multiple = false)]
+struct SearchTarget {
     /// Query text, or '-' to read the query from stdin (mutually exclusive with --objective)
     query: Option<String>,
     /// Natural-language research goal, or '-' to read from stdin (mutually exclusive with QUERY)
     #[arg(long)]
     objective: Option<String>,
+}
+
+#[derive(Debug, Args)]
+struct SearchArgs {
+    #[command(flatten)]
+    target: SearchTarget,
     /// Retrieval mode (auto, keyword, or hybrid)
     #[arg(long)]
     mode: Option<CliSearchMode>,
@@ -223,7 +230,7 @@ struct SearchArgs {
     #[arg(long)]
     excerpts: bool,
     /// Maximum total characters of Markdown excerpts per result (200-6000)
-    #[arg(long)]
+    #[arg(long, value_parser = clap::value_parser!(i32).range(200..=6000))]
     excerpts_max_chars: Option<i32>,
     #[arg(long)]
     since: Option<String>,
@@ -258,18 +265,25 @@ struct FetchArgs {
 }
 
 #[derive(Debug, Args)]
-struct ExtractArgs {
+#[group(required = true, multiple = false)]
+struct ExtractTarget {
     /// Archived version ID to extract from (mutually exclusive with --url)
     #[arg(long)]
     version_id: Option<i64>,
     /// Target URL, or '-' to read the URL from stdin (mutually exclusive with --version-id)
     #[arg(long)]
     url: Option<String>,
+}
+
+#[derive(Debug, Args)]
+struct ExtractArgs {
+    #[command(flatten)]
+    target: ExtractTarget,
     /// Structured record types to extract (victims, listings, posts)
     #[arg(long, value_delimiter = ',')]
     types: Vec<CliExtractType>,
     /// RFC 3339 point-in-time snapshot timestamp (valid only with --url)
-    #[arg(long)]
+    #[arg(long, requires = "url", conflicts_with = "version_id")]
     as_of: Option<String>,
 }
 
@@ -476,17 +490,7 @@ fn read_stdin_trimmed(label: &str) -> Result<String, CliError> {
 }
 
 fn build_search_request(args: SearchArgs) -> Result<SearchRequest, CliError> {
-    let mut req = match (args.query, args.objective) {
-        (Some(_), Some(_)) => {
-            return Err(CliError::Usage(
-                "Specify either a positional query or --objective, not both".into(),
-            ));
-        }
-        (None, None) => {
-            return Err(CliError::Usage(
-                "Specify either a positional query or --objective".into(),
-            ));
-        }
+    let mut req = match (args.target.query, args.target.objective) {
         (Some(raw_query), None) => {
             let query = if raw_query == "-" {
                 read_stdin_trimmed("query")?
@@ -503,6 +507,7 @@ fn build_search_request(args: SearchArgs) -> Result<SearchRequest, CliError> {
             };
             SearchRequest::from_objective(objective)
         }
+        _ => unreachable!("clap enforces exactly one of query or --objective"),
     };
 
     req.mode = args.mode.map(Into::into);
@@ -563,25 +568,8 @@ async fn run_search(client: &Bathyal, req: SearchRequest, json_mode: bool) -> Re
 }
 
 fn build_extract_request(args: ExtractArgs) -> Result<ExtractRequest, CliError> {
-    let mut req = match (args.version_id, args.url) {
-        (Some(_), Some(_)) => {
-            return Err(CliError::Usage(
-                "Specify either --version-id or --url, not both".into(),
-            ));
-        }
-        (None, None) => {
-            return Err(CliError::Usage(
-                "Specify either --version-id or --url".into(),
-            ));
-        }
-        (Some(version_id), None) => {
-            if args.as_of.is_some() {
-                return Err(CliError::Usage(
-                    "--as-of is only valid with --url, not --version-id".into(),
-                ));
-            }
-            ExtractRequest::from_version_id(version_id)
-        }
+    let mut req = match (args.target.version_id, args.target.url) {
+        (Some(version_id), None) => ExtractRequest::from_version_id(version_id),
         (None, Some(raw_url)) => {
             let url = if raw_url == "-" {
                 read_stdin_trimmed("URL")?
@@ -592,6 +580,7 @@ fn build_extract_request(args: ExtractArgs) -> Result<ExtractRequest, CliError> 
             req.as_of = args.as_of;
             req
         }
+        _ => unreachable!("clap enforces exactly one of --version-id or --url"),
     };
 
     if !args.types.is_empty() {

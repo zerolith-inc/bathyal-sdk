@@ -397,7 +397,7 @@ def test_semantic_search_sync() -> None:
         res = client.search(
             objective="Find healthcare ransomware victims",
             mode="hybrid",
-            excerpts=True,
+            excerpts={},
         )
         assert res.plan.mode.value == "hybrid"
         assert res.plan.reranked is True
@@ -775,6 +775,56 @@ async def test_retry_after_120_not_capped_async(monkeypatch: pytest.MonkeyPatch)
     ) as client:
         res = await client.list_monitors()
         assert res.monitors == []
+        assert attempts == 2
+        assert slept == [120.0]
+
+
+def test_retry_after_120_on_503_not_capped_sync(monkeypatch: pytest.MonkeyPatch) -> None:
+    slept: list[float] = []
+    monkeypatch.setattr(time, "sleep", lambda s: slept.append(s))
+    attempts = 0
+
+    def handler(_req: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(
+                503, json={"error": "temporarily unavailable"}, headers={"retry-after": "120"}
+            )
+        return httpx.Response(200, json=SAMPLE_EXTRACT_RESPONSE)
+
+    with Bathyal(
+        api_key="bth_key", max_retries=1, transport=httpx.MockTransport(handler)
+    ) as client:
+        res = client.extract(version_id=101)
+        assert res.version_id == 101
+        assert attempts == 2
+        assert slept == [120.0]
+
+
+async def test_retry_after_120_on_503_not_capped_async(monkeypatch: pytest.MonkeyPatch) -> None:
+    slept: list[float] = []
+
+    async def fake_sleep(s: float) -> None:
+        slept.append(s)
+
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+    attempts = 0
+
+    def handler(_req: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(
+                503, json={"error": "temporarily unavailable"}, headers={"retry-after": "120"}
+            )
+        return httpx.Response(200, json=SAMPLE_EXTRACT_RESPONSE)
+
+    async with AsyncBathyal(
+        api_key="bth_key", max_retries=1, transport=httpx.MockTransport(handler)
+    ) as client:
+        res = await client.extract(version_id=101)
+        assert res.version_id == 101
         assert attempts == 2
         assert slept == [120.0]
 

@@ -18,7 +18,7 @@ with Bathyal() as client:  # reads BATHYAL_API_KEY
     semantic = client.search(
         objective="Find recent ransomware victims in healthcare",
         mode="hybrid",
-        excerpts=True,
+        excerpts={},
     )
 
     # Lazy pagination (max_items is required because each search page is billed)

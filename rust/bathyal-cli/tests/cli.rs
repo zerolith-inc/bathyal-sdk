@@ -1067,6 +1067,8 @@ async fn cli_extract_and_semantic_search_commands_and_validation() {
     let invalid_cases: &[&[&str]] = &[
         &["--json", "search", "acme", "--objective", "both"],
         &["--json", "search"],
+        &["--json", "search", "acme", "--excerpts-max-chars", "199"],
+        &["--json", "search", "acme", "--excerpts-max-chars", "6001"],
         &[
             "--json",
             "extract",
@@ -1086,7 +1088,8 @@ async fn cli_extract_and_semantic_search_commands_and_validation() {
         ],
     ];
     for args in invalid_cases {
-        let out = run_cli(args, &envs, None, &config_dir);
+        // Run without BATHYAL_API_KEY so usage errors are guaranteed to fail before auth.
+        let out = run_cli(args, &[], None, &config_dir);
         assert_eq!(
             out.code, 2,
             "expected exit 2 for {args:?}, got {} stdout={} stderr={}",

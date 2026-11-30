@@ -6,6 +6,7 @@ import {
   RateLimitError,
   TimeoutError,
   createErrorFromResponse,
+  parseRetryAfter,
 } from "./errors.js";
 import type {
   BathyalOptions,
@@ -224,9 +225,15 @@ export class Bathyal {
           attempt < this.maxRetries &&
           shouldRetryStatus(result.response.status, idempotent)
         ) {
+          const retryAfterSeconds =
+            error instanceof RateLimitError
+              ? error.retryAfter
+              : result.response.status === 503
+                ? parseRetryAfter(result.response.headers.get("retry-after"))
+                : null;
           const delayMs =
-            error instanceof RateLimitError && error.retryAfter !== null
-              ? error.retryAfter * 1000
+            retryAfterSeconds !== null
+              ? retryAfterSeconds * 1000
               : backoffDelayMs(attempt);
           await sleep(delayMs, userSignal);
           continue;
