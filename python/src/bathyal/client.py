@@ -79,6 +79,17 @@ def _parse_json_model(response: httpx.Response, model: type[_ModelT]) -> _ModelT
         ) from exc
 
 
+def _expect_no_content(response: httpx.Response) -> None:
+    if response.status_code != 204:
+        preview = _format_body_preview(response.text)
+        suffix = f": {preview}" if preview else ""
+        raise BathyalError(
+            f"Expected HTTP 204 No Content, got HTTP {response.status_code}{suffix}",
+            status=response.status_code,
+            request_id=response.headers.get("x-request-id"),
+        )
+
+
 def _paginate_sync(
     *,
     max_items: int,
@@ -314,7 +325,8 @@ class Bathyal:
         return _parse_json_model(response, UpdateMonitorResponse)
 
     def delete_monitor(self, monitor_id: str | UUID) -> None:
-        self._request("DELETE", f"/v1/monitors/{monitor_id}", idempotent=True)
+        response = self._request("DELETE", f"/v1/monitors/{monitor_id}", idempotent=True)
+        _expect_no_content(response)
 
     def rotate_monitor_secret(self, monitor_id: str | UUID) -> RotateSecretResponse:
         response = self._request(
@@ -644,7 +656,8 @@ class AsyncBathyal:
         return _parse_json_model(response, UpdateMonitorResponse)
 
     async def delete_monitor(self, monitor_id: str | UUID) -> None:
-        await self._request("DELETE", f"/v1/monitors/{monitor_id}", idempotent=True)
+        response = await self._request("DELETE", f"/v1/monitors/{monitor_id}", idempotent=True)
+        _expect_no_content(response)
 
     async def rotate_monitor_secret(self, monitor_id: str | UUID) -> RotateSecretResponse:
         response = await self._request(

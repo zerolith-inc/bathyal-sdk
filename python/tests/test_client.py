@@ -745,3 +745,44 @@ async def test_pagination_async() -> None:
         ]
         assert mon_hits == [10, 20]
         assert calls == 2
+
+
+def test_delete_monitor_rejects_unexpected_200_html_without_retry() -> None:
+    calls = 0
+
+    def handler(_req: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(
+            200,
+            text="<html>maintenance</html>",
+            headers={"content-type": "text/html", "x-request-id": "req-del-200"},
+        )
+
+    with Bathyal(api_key="bth_key", transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(BathyalError) as exc_info:
+            client.delete_monitor(SAMPLE_MONITOR["id"])
+        assert exc_info.value.status == 200
+        assert exc_info.value.request_id == "req-del-200"
+        assert calls == 1
+
+
+@pytest.mark.asyncio
+async def test_async_delete_monitor_rejects_unexpected_200_html_without_retry() -> None:
+    calls = 0
+
+    def handler(_req: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(
+            200,
+            text="<html>maintenance</html>",
+            headers={"content-type": "text/html", "x-request-id": "req-adel-200"},
+        )
+
+    async with AsyncBathyal(api_key="bth_key", transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(BathyalError) as exc_info:
+            await client.delete_monitor(SAMPLE_MONITOR["id"])
+        assert exc_info.value.status == 200
+        assert exc_info.value.request_id == "req-adel-200"
+        assert calls == 1

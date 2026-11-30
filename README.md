@@ -6,7 +6,7 @@ Official client libraries and CLI for the [Bathyal](https://bathyal.ai) API, gen
 
 | Package | Language / Runtime | Path |
 | --- | --- | --- |
-| [`@bathyal/sdk`](./typescript) | TypeScript / JavaScript (Node >= 18) | `typescript/` |
+| [`@bathyal/sdk`](./typescript) | TypeScript / JavaScript (Node >= 20) | `typescript/` |
 | [`bathyal`](./python) | Python (>= 3.10) | `python/` |
 | [`bathyal`](./rust/bathyal) | Rust (rustls) | `rust/bathyal/` |
 | [`bathyal-cli`](./rust/bathyal-cli) (`bathyal` binary) | Rust CLI | `rust/bathyal-cli/` |
